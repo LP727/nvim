@@ -77,5 +77,6 @@ return {
 		-- others
 		{ "<leader>n", function() Snacks.notifier.show_history() end, desc = "Notification History" },
 		{ "<leader>rr", function() vim.cmd.RustLsp("run") end, desc = "Rust run", ft = "rust" },
+		{ "<leader>gg", function() Snacks.lazygit() end, desc = "Lazygit" },
 	},
 }

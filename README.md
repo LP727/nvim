@@ -141,6 +141,19 @@ fc-list | grep "Symbols Nerd Font Mono"
 3. Updating
 Update can be performed by following the install scripts from step 1 & 2
 
+### Git interface
+Various pluggins to better integrate git in the flow (useful for code reviews in UI)
+
+1. Install lazygit
+lazygit is a TUI that aims to improve ease of use for git. Mostly use for diff review since... AI.
+The following command download and installs lazygit in "~/.local/bin/"
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/jesseduffield/lazygit/HEAD/install.sh | sh
+```
+2. Update lazygit
+The update acn be performed by running the [Install lazygit](#install-lazigit) command.
+
 ### First Launch
 - Run ":Lazy restore" to restore the lazy-lock.json inside Neovim.
 - Wait for install of lazy, mason and tree-sitter, then restart Neovim.
