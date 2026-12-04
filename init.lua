@@ -38,5 +38,10 @@ vim.api.nvim_create_autocmd("LspAttach", {
 -- to read local project launch for debug
 vim.o.exrc = true
 
+-- to enabled yank in ssh config
+if vim.env.SSH_CONNECTION then
+	vim.g.clipboard = "osc52"
+end
+
 require("config.lazy")
 require("config.tabline").setup()
