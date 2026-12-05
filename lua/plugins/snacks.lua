@@ -78,5 +78,17 @@ return {
 		{ "<leader>n", function() Snacks.notifier.show_history() end, desc = "Notification History" },
 		{ "<leader>rr", function() vim.cmd.RustLsp("run") end, desc = "Rust run", ft = "rust" },
 		{ "<leader>gg", function() Snacks.lazygit() end, desc = "Lazygit" },
+		{
+			"<leader>rx",
+			function()
+				for _, buf in ipairs(vim.api.nvim_list_bufs()) do
+					if vim.bo[buf].buftype == "terminal" then
+						vim.api.nvim_buf_delete(buf, { force = true })
+					end
+				end
+			end,
+			desc = "Kill terminals",
+			ft = "rust",
+		},
 	},
 }
