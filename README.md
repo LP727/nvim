@@ -154,6 +154,20 @@ curl -fsSL https://raw.githubusercontent.com/jesseduffield/lazygit/HEAD/install.
 2. Update lazygit
 The update acn be performed by running the [Install lazygit](#install-lazigit) command.
 
+### AI edit trail
+`local/ai-trail.nvim` lists the prompts of a Claude Code session and opens the code each prompt changed. It reads the session transcripts in `~/.claude/projects/`. Edits made by subagents or by Codex are not in those transcripts.
+
+| Keys         | Opens                              |
+| ------------ | ---------------------------------- |
+| `<leader>ap` | prompts of the newest session here |
+| `<leader>ae` | every edit of that session         |
+| `<leader>as` | sessions that ran in this folder   |
+| `<leader>aS` | sessions anywhere                  |
+
+In the prompts list, Enter lists that prompt's edits, `<c-a>` lists all edits and `<c-s>` picks another session. In the edits list, Enter opens the line, `<c-b>` goes back and `<c-q>` sends the list to quickfix.
+
+Tests: `cd local/ai-trail.nvim && nvim -l tests/transcript_spec.lua`
+
 ### First Launch
 - Run ":Lazy restore" to restore the lazy-lock.json inside Neovim.
 - Wait for install of lazy, mason and tree-sitter, then restart Neovim.
