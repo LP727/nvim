@@ -3,11 +3,11 @@
 {"type":"user","isMeta":true,"message":{"role":"user","content":"<system-reminder>ignored</system-reminder>"},"cwd":"/work/repo"}
 {"isSidechain":false,"type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":"Adding it."}]}}
 {"isSidechain":false,"type":"assistant","message":{"role":"assistant","content":[{"type":"tool_use","id":"t1","name":"Write","input":{}}]}}
-{"isSidechain":false,"type":"user","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"t1"}]},"toolUseResult":{"type":"create","filePath":"/work/repo/hello.lua","content":"local M = {}\nreturn M\n","structuredPatch":[]}}
+{"isSidechain":false,"type":"user","timestamp":"2026-03-01T12:01:00.000Z","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"t1"}]},"toolUseResult":{"type":"create","filePath":"/work/repo/hello.lua","content":"local M = {}\n}\nreturn M\n","structuredPatch":[],"originalFile":null}}
 {"type":"api-request-blob","body":"{\"type\":\"user\"}"}
 {"type":"user","message":{"role":"user","content":"<task-notification>done</task-notification>"},"origin":{"kind":"task-notification"},"cwd":"/work/repo"}
 {"isSidechain":false,"type":"user","message":{"role":"user","content":"<command-name>/review</command-name>\n<command-args>hello.lua</command-args>"},"origin":{"kind":"human"},"timestamp":"2026-03-01T12:05:00.000Z","cwd":"/work/repo"}
 {"isSidechain":false,"type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":"Fixed the greeting."}]}}
-{"isSidechain":false,"type":"user","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"t2"}]},"toolUseResult":{"filePath":"/work/repo/hello.lua","oldString":"x","newString":"y","structuredPatch":[{"oldStart":1,"oldLines":2,"newStart":1,"newLines":3,"lines":[" local M = {}","+function M.greet() return \"hi\" end","-}"," return M"]}]}}
+{"isSidechain":false,"type":"user","timestamp":"2026-03-01T12:06:00.000Z","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"t2"}]},"toolUseResult":{"filePath":"/work/repo/hello.lua","oldString":"}","newString":"function M.greet() return \"hi\" end","originalFile":"local M = {}\n}\nreturn M\n","structuredPatch":[{"oldStart":1,"oldLines":3,"newStart":1,"newLines":3,"lines":[" local M = {}","+function M.greet() return \"hi\" end","-}"," return M"]}]}}
 {"isSidechain":false,"type":"user","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"t3"}]},"toolUseResult":"Error: file not read"}
 {"type":"relocated","sessionId":"s1","relocatedCwd":"/work/repo/.claude/worktrees/feat"}

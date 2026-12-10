@@ -1,0 +1,170 @@
+-- Highlights AI hunks in the buffers of the files they changed.
+--
+-- The hunks shown are the scope: the prompt, commit or session picked last.
+local T = require("ai_trail.transcript")
+
+local M = {}
+
+local ns = vim.api.nvim_create_namespace("ai_trail")
+
+-- { label = string, hunks = hunk[] }, or nil before anything is picked.
+M.scope = nil
+M.enabled = false
+
+-- Shows the lines a hunk removed, as virtual lines above where they were.
+M.overlay = false
+
+local function define_highlights()
+	vim.api.nvim_set_hl(0, "AiTrailAdd", { link = "Added", default = true })
+	vim.api.nvim_set_hl(0, "AiTrailAddLine", { link = "DiffAdd", default = true })
+	vim.api.nvim_set_hl(0, "AiTrailDelete", { link = "Removed", default = true })
+	vim.api.nvim_set_hl(0, "AiTrailDeleteLine", { link = "DiffDelete", default = true })
+end
+
+local function hunks_of(path)
+	local out = {}
+	for _, h in ipairs(M.scope and M.scope.hunks or {}) do
+		if h.file == path then
+			out[#out + 1] = h
+		end
+	end
+	return out
+end
+
+-- Redraws the marks of one buffer and records where its hunks start.
+function M.refresh(buf)
+	if not vim.api.nvim_buf_is_valid(buf) or not vim.api.nvim_buf_is_loaded(buf) then
+		return
+	end
+	vim.api.nvim_buf_clear_namespace(buf, ns, 0, -1)
+	vim.b[buf].ai_trail_starts = nil
+	if not M.enabled or vim.bo[buf].buftype ~= "" then
+		return
+	end
+	local hunks = hunks_of(vim.api.nvim_buf_get_name(buf))
+	if #hunks == 0 then
+		return
+	end
+
+	local lines = vim.api.nvim_buf_get_lines(buf, 0, -1, false)
+	local tab = string.rep(" ", vim.bo[buf].tabstop)
+	local starts = {}
+	for _, h in ipairs(hunks) do
+		local place = T.place(lines, h)
+		if place then
+			starts[#starts + 1] = place.start
+			for _, row in ipairs(place.added) do
+				vim.api.nvim_buf_set_extmark(buf, ns, row - 1, 0, {
+					sign_text = "▍",
+					sign_hl_group = "AiTrailAdd",
+					line_hl_group = "AiTrailAddLine",
+					priority = 20,
+				})
+			end
+			for _, r in ipairs(place.removed) do
+				-- Lines removed at the end of the file go below the last line.
+				local below = r.row > #lines
+				local opts = { sign_text = "▁", sign_hl_group = "AiTrailDelete", priority = 20 }
+				if M.overlay then
+					opts.virt_lines = vim.tbl_map(
+						function(text) return { { (text:gsub("\t", tab)), "AiTrailDeleteLine" } } end,
+						r.lines
+					)
+					opts.virt_lines_above = not below
+				end
+				vim.api.nvim_buf_set_extmark(buf, ns, math.min(r.row, #lines) - 1, 0, opts)
+			end
+		end
+	end
+	table.sort(starts)
+	vim.b[buf].ai_trail_starts = starts
+end
+
+function M.refresh_all()
+	for _, buf in ipairs(vim.api.nvim_list_bufs()) do
+		M.refresh(buf)
+	end
+end
+
+-- Shows the hunks of a new scope.
+function M.set_scope(label, hunks)
+	M.scope = { label = label, hunks = hunks }
+	M.enabled = true
+	M.refresh_all()
+end
+
+function M.toggle()
+	M.enabled = not M.enabled
+	M.refresh_all()
+	local what = M.scope and M.scope.label or "nothing"
+	Snacks.notify.info(M.enabled and ("AI marks on: " .. what) or "AI marks off")
+end
+
+function M.toggle_overlay()
+	M.overlay = not M.overlay
+	M.enabled = M.enabled or M.overlay
+	M.refresh_all()
+end
+
+-- Moves the cursor to the next or previous hunk start in this buffer.
+--
+-- Past the last hunk, the search wraps to the first.
+function M.jump(forward)
+	local starts = vim.b.ai_trail_starts
+	if not M.enabled or not starts or #starts == 0 then
+		Snacks.notify.info("No AI hunks marked in this buffer")
+		return
+	end
+	local row = vim.api.nvim_win_get_cursor(0)[1]
+	for _ = 1, vim.v.count1 do
+		local target
+		if forward then
+			for _, s in ipairs(starts) do
+				if s > row then
+					target = s
+					break
+				end
+			end
+			target = target or starts[1]
+		else
+			for i = #starts, 1, -1 do
+				if starts[i] < row then
+					target = starts[i]
+					break
+				end
+			end
+			target = target or starts[#starts]
+		end
+		row = target
+	end
+	vim.cmd("normal! m'")
+	vim.api.nvim_win_set_cursor(0, { row, 0 })
+end
+
+function M.setup()
+	define_highlights()
+	local group = vim.api.nvim_create_augroup("ai_trail_marks", { clear = true })
+	vim.api.nvim_create_autocmd("ColorScheme", { group = group, callback = define_highlights })
+	vim.api.nvim_create_autocmd("BufWinEnter", {
+		group = group,
+		callback = function(ev) M.refresh(ev.buf) end,
+	})
+
+	-- Edits move lines, so marks are placed again once typing pauses.
+	local pending = {}
+	vim.api.nvim_create_autocmd({ "TextChanged", "InsertLeave" }, {
+		group = group,
+		callback = function(ev)
+			if not M.enabled or pending[ev.buf] then
+				return
+			end
+			pending[ev.buf] = true
+			vim.defer_fn(function()
+				pending[ev.buf] = nil
+				M.refresh(ev.buf)
+			end, 300)
+		end,
+	})
+end
+
+return M

@@ -157,16 +157,23 @@ The update acn be performed by running the [Install lazygit](#install-lazigit) c
 ### AI edit trail
 `local/ai-trail.nvim` lists the prompts of a Claude Code session and opens the code each prompt changed. It reads the session transcripts in `~/.claude/projects/`. Edits made by subagents or by Codex are not in those transcripts.
 
-| Keys         | Opens                              |
-| ------------ | ---------------------------------- |
-| `<leader>ap` | prompts of the newest session here |
-| `<leader>ae` | every edit of that session         |
-| `<leader>as` | sessions that ran in this folder   |
-| `<leader>aS` | sessions anywhere                  |
+| Keys         | Does                                         |
+| ------------ | -------------------------------------------- |
+| `<leader>ap` | prompts of the newest session here           |
+| `<leader>ae` | every edit of that session                   |
+| `<leader>ac` | commits of HEAD that hold AI edits           |
+| `<leader>as` | sessions that ran in this folder             |
+| `<leader>aS` | sessions anywhere                            |
+| `<leader>am` | toggles the marks on AI-edited lines         |
+| `<leader>ao` | toggles the lines the AI removed, inline     |
+| `<leader>ad` | opens this file before and after the edits   |
+| `]e` `[e`    | next and previous AI hunk in the buffer      |
 
-In the prompts list, Enter lists that prompt's edits, `<c-a>` lists all edits and `<c-s>` picks another session. In the edits list, Enter opens the line, `<c-b>` goes back and `<c-q>` sends the list to quickfix.
+Picking a prompt, a commit or a list of edits sets which hunks the marks show. A commit holds a hunk when it was made after the edit and adds at least half of the hunk's lines.
 
-Tests: `cd local/ai-trail.nvim && nvim -l tests/transcript_spec.lua`
+In a picker, Enter goes one level down, `<a-a>` lists all the edits shown, `<a-b>` goes back, `<a-s>` picks another session and `<a-c>` opens the item's file before and after. `<c-q>` sends edits to quickfix.
+
+Tests: `cd local/ai-trail.nvim && nvim -l tests/run.lua`
 
 ### First Launch
 - Run ":Lazy restore" to restore the lazy-lock.json inside Neovim.

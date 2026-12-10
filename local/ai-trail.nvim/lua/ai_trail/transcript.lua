@@ -81,12 +81,18 @@ function M.describe(s)
 end
 
 -- A session belongs to a folder when it ran there or below it.
-function M.matches(s, cwd)
+--
+-- With ancestors set, a session that ran in a folder holding it belongs
+-- too, since it may have edited files there.
+function M.matches(s, cwd, ancestors)
 	if s.project == M.encode(cwd) then
 		return true
 	end
 	for _, c in ipairs(s.cwds or {}) do
 		if c == cwd or c:sub(1, #cwd + 1) == cwd .. "/" then
+			return true
+		end
+		if ancestors and cwd:sub(1, #c + 1) == c .. "/" then
 			return true
 		end
 	end
@@ -95,7 +101,8 @@ end
 
 -- Lists sessions, most recently written first.
 --
--- opts.cwd keeps the sessions that belong to that folder.
+-- opts.cwd keeps the sessions that belong to that folder, and
+-- opts.ancestors those that ran in a folder holding it.
 -- opts.scan bounds how many transcripts are opened.
 function M.sessions(opts)
 	opts = opts or {}
@@ -115,7 +122,7 @@ function M.sessions(opts)
 			break
 		end
 		M.describe(s)
-		if not opts.cwd or M.matches(s, opts.cwd) then
+		if not opts.cwd or M.matches(s, opts.cwd, opts.ancestors) then
 			out[#out + 1] = s
 		end
 	end
@@ -158,45 +165,63 @@ local function prompt_text(d)
 	end
 end
 
--- Adds the hunks of one Edit, MultiEdit or Write result to a prompt.
+local function split_lines(text)
+	local lines = vim.split(text, "\n", { plain = true })
+	if lines[#lines] == "" then
+		table.remove(lines)
+	end
+	return lines
+end
+
+-- Adds one Edit, MultiEdit or Write result to a prompt.
 --
+-- The edit keeps the file as it was before, when the transcript has it,
+-- so the file after the edit can be rebuilt. Each hunk points to its edit.
 -- A Write that creates a file has no patch, so its content becomes one hunk.
-local function add_hunks(prompt, r)
+local function add_edit(prompt, r, time)
 	if type(r) ~= "table" or type(r.filePath) ~= "string" then
 		return
 	end
 	local patch = r.structuredPatch
-	if type(patch) == "table" and #patch > 0 then
-		for _, h in ipairs(patch) do
-			if type(h.lines) == "table" then
-				prompt.hunks[#prompt.hunks + 1] = {
-					file = r.filePath,
-					old_start = h.oldStart or 0,
-					old_lines = h.oldLines or 0,
-					new_start = h.newStart or 1,
-					new_lines = h.newLines or 0,
-					lines = h.lines,
-				}
-			end
-		end
-	elseif r.type == "create" and type(r.content) == "string" then
-		local lines = vim.split(r.content, "\n", { plain = true })
-		if lines[#lines] == "" then
-			table.remove(lines)
-		end
+	local created = r.type == "create" and type(r.content) == "string"
+	if not created and (type(patch) ~= "table" or #patch == 0) then
+		return
+	end
+	local edit = {
+		file = r.filePath,
+		time = time,
+		created = created,
+		original = type(r.originalFile) == "string" and r.originalFile or nil,
+		content = type(r.content) == "string" and r.content or nil,
+		patch = patch,
+		hunks = {},
+	}
+	if created then
+		local lines = split_lines(r.content)
 		for i, l in ipairs(lines) do
 			lines[i] = "+" .. l
 		end
-		prompt.hunks[#prompt.hunks + 1] = {
-			file = r.filePath,
-			old_start = 0,
-			old_lines = 0,
-			new_start = 1,
-			new_lines = #lines,
-			lines = lines,
-			created = true,
-		}
+		patch = { { oldStart = 0, oldLines = 0, newStart = 1, newLines = #lines, lines = lines } }
 	end
+	for _, h in ipairs(patch) do
+		if type(h.lines) == "table" then
+			local hunk = {
+				file = r.filePath,
+				time = time,
+				prompt = prompt,
+				edit = edit,
+				created = created or nil,
+				old_start = h.oldStart or 0,
+				old_lines = h.oldLines or 0,
+				new_start = h.newStart or 1,
+				new_lines = h.newLines or 0,
+				lines = h.lines,
+			}
+			edit.hunks[#edit.hunks + 1] = hunk
+			prompt.hunks[#prompt.hunks + 1] = hunk
+		end
+	end
+	prompt.edits[#prompt.edits + 1] = edit
 end
 
 -- Splits a transcript into prompts, each with its answer and its edits.
@@ -213,10 +238,17 @@ function M.parse(file)
 			if d and d.type == "user" then
 				local text = prompt_text(d)
 				if text then
-					current = { idx = #prompts + 1, text = text, time = d.timestamp, answer = {}, hunks = {} }
+					current = {
+						idx = #prompts + 1,
+						text = text,
+						time = d.timestamp,
+						answer = {},
+						hunks = {},
+						edits = {},
+					}
 					prompts[#prompts + 1] = current
 				elseif current then
-					add_hunks(current, d.toolUseResult)
+					add_edit(current, d.toolUseResult, d.timestamp or current.time)
 				end
 			elseif d and d.type == "assistant" and current and not d.isSidechain then
 				local text = text_of(type(d.message) == "table" and d.message.content or nil)
@@ -227,6 +259,74 @@ function M.parse(file)
 		end
 	end
 	return prompts
+end
+
+local cache = {}
+
+-- Parses a session, reusing the last result while the file is unchanged.
+--
+-- Each prompt gets a session field pointing back to s.
+function M.load(s)
+	local st = uv.fs_stat(s.file)
+	local key = st and (st.mtime.sec .. ":" .. st.mtime.nsec .. ":" .. st.size) or ""
+	local hit = cache[s.file]
+	if not hit or hit.key ~= key then
+		hit = { key = key, prompts = M.parse(s.file) }
+		cache[s.file] = hit
+	end
+	for _, p in ipairs(hit.prompts) do
+		p.session = s
+	end
+	return hit.prompts
+end
+
+-- Applies a structured patch to the lines of a file.
+--
+-- Hunks are in file order, and their old ranges count from 1.
+function M.apply(lines, patch)
+	local out, at = {}, 1
+	for _, h in ipairs(patch or {}) do
+		local first = math.max(h.oldStart or 1, 1)
+		if (h.oldLines or 0) == 0 then
+			first = (h.oldStart or 0) + 1
+		end
+		for i = at, first - 1 do
+			out[#out + 1] = lines[i]
+		end
+		at = first
+		for _, l in ipairs(h.lines or {}) do
+			local c = l:sub(1, 1)
+			if c == " " then
+				out[#out + 1] = lines[at]
+				at = at + 1
+			elseif c == "-" then
+				at = at + 1
+			elseif c == "+" then
+				out[#out + 1] = l:sub(2)
+			end
+		end
+	end
+	for i = at, #lines do
+		out[#out + 1] = lines[i]
+	end
+	return out
+end
+
+-- Returns the lines of a file before an edit, or nil when not recorded.
+function M.before(edit)
+	if edit.created then
+		return {}
+	end
+	return edit.original and split_lines(edit.original) or nil
+end
+
+-- Returns the lines of a file after an edit, or nil when not recorded.
+function M.after(edit)
+	if edit.content then
+		return split_lines(edit.content)
+	end
+	local before = M.before(edit)
+	return before and M.apply(before, edit.patch)
 end
 
 -- Returns the line number, after the edit, of the hunk's first change.
@@ -289,6 +389,58 @@ function M.locate(lines, h)
 	return math.min(recorded, last), false
 end
 
+-- Places a hunk in the file as it is now, for highlighting.
+--
+-- The anchor line fixes where the hunk's new side starts. An added line
+-- is marked only while its text still matches the file. Removed lines go
+-- above the line that now follows them.
+--
+-- Returns { start, added = rows, removed = { { row, lines } } }, or nil
+-- when the hunk is no longer in the file.
+function M.place(lines, h)
+	if not lines then
+		return nil
+	end
+	local anchor, anchor_new = M.anchor(h)
+	local base, matched = h.new_start, anchor ~= nil
+	if anchor then
+		local row, found = M.locate(lines, h)
+		if not found then
+			return nil
+		end
+		base = row - (anchor_new - h.new_start)
+	end
+
+	local added, removed, pending, row = {}, {}, {}, base
+	local function flush()
+		if #pending > 0 then
+			removed[#removed + 1] = { row = row, lines = pending }
+			pending = {}
+		end
+	end
+	for _, l in ipairs(h.lines) do
+		local c, text = l:sub(1, 1), vim.trim(l:sub(2))
+		if c == "-" then
+			pending[#pending + 1] = l:sub(2)
+		elseif c == "+" or c == " " then
+			flush()
+			local same = lines[row] ~= nil and vim.trim(lines[row]) == text
+			if c == "+" and same then
+				added[#added + 1] = row
+			elseif same and #text >= 3 then
+				matched = true
+			end
+			row = row + 1
+		end
+	end
+	flush()
+	if not matched or (#added == 0 and #removed == 0) then
+		return nil
+	end
+	local start = added[1] or removed[1].row
+	return { start = math.min(start, math.max(#lines, 1)), added = added, removed = removed }
+end
+
 -- Builds a unified diff of one hunk, for the snacks diff previewer.
 function M.hunk_diff(h, name)
 	local out = {
@@ -328,11 +480,11 @@ function M.summary(text)
 	return vim.trim(text:gsub("%s+", " "))
 end
 
--- Converts a transcript timestamp, in UTC, to local "MM-DD HH:MM".
-function M.local_time(iso)
+-- Converts a transcript timestamp, in UTC, to seconds since 1970.
+function M.epoch(iso)
 	local y, mo, d, h, mi, s = (iso or ""):match("^(%d+)-(%d+)-(%d+)T(%d+):(%d+):(%d+)")
 	if not y then
-		return "           "
+		return nil
 	end
 	y, mo, d = tonumber(y), tonumber(mo), tonumber(d)
 
@@ -346,8 +498,13 @@ function M.local_time(iso)
 	local doe = yoe * 365 + math.floor(yoe / 4) - math.floor(yoe / 100) + doy
 	local days = era * 146097 + doe - 719468
 
-	local epoch = days * 86400 + tonumber(h) * 3600 + tonumber(mi) * 60 + tonumber(s)
-	return os.date("%m-%d %H:%M", epoch)
+	return days * 86400 + tonumber(h) * 3600 + tonumber(mi) * 60 + tonumber(s)
+end
+
+-- Converts a transcript timestamp, in UTC, to local "MM-DD HH:MM".
+function M.local_time(iso)
+	local epoch = M.epoch(iso)
+	return epoch and os.date("%m-%d %H:%M", epoch) or "           "
 end
 
 return M
