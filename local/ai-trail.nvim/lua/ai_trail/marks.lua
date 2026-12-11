@@ -31,13 +31,17 @@ local function hunks_of(path)
 	return out
 end
 
--- Redraws the marks of one buffer and records where its hunks start.
+-- Hunks placed in each buffer: { start, finish, hunk }, by start line.
+M.placed = {}
+
+-- Redraws the marks of one buffer and records where its hunks sit.
 function M.refresh(buf)
 	if not vim.api.nvim_buf_is_valid(buf) or not vim.api.nvim_buf_is_loaded(buf) then
 		return
 	end
 	vim.api.nvim_buf_clear_namespace(buf, ns, 0, -1)
 	vim.b[buf].ai_trail_starts = nil
+	M.placed[buf] = nil
 	if not M.enabled or vim.bo[buf].buftype ~= "" then
 		return
 	end
@@ -48,11 +52,18 @@ function M.refresh(buf)
 
 	local lines = vim.api.nvim_buf_get_lines(buf, 0, -1, false)
 	local tab = string.rep(" ", vim.bo[buf].tabstop)
-	local starts = {}
+	local placed = {}
 	for _, h in ipairs(hunks) do
 		local place = T.place(lines, h)
 		if place then
-			starts[#starts + 1] = place.start
+			local finish = place.start
+			for _, row in ipairs(place.added) do
+				finish = math.max(finish, row)
+			end
+			for _, r in ipairs(place.removed) do
+				finish = math.max(finish, math.min(r.row, #lines))
+			end
+			placed[#placed + 1] = { start = place.start, finish = finish, hunk = h }
 			for _, row in ipairs(place.added) do
 				vim.api.nvim_buf_set_extmark(buf, ns, row - 1, 0, {
 					sign_text = "▍",
@@ -76,8 +87,18 @@ function M.refresh(buf)
 			end
 		end
 	end
-	table.sort(starts)
-	vim.b[buf].ai_trail_starts = starts
+	table.sort(placed, function(a, b) return a.start < b.start end)
+	M.placed[buf] = placed
+	vim.b[buf].ai_trail_starts = vim.tbl_map(function(p) return p.start end, placed)
+end
+
+-- Returns the placed hunk that covers a line of a buffer, or nil.
+function M.hunk_at(buf, row)
+	for _, p in ipairs(M.placed[buf] or {}) do
+		if p.start <= row and row <= p.finish then
+			return p
+		end
+	end
 end
 
 function M.refresh_all()

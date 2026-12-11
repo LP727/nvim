@@ -585,6 +585,7 @@ function M.setup(opts)
 	M.config = vim.tbl_deep_extend("force", M.config, opts or {})
 	K.setup()
 	local subcommands = {
+		review = function() require("ai_trail.review").open(M.config) end,
 		prompts = function() M.prompts() end,
 		edits = M.edits,
 		commits = M.commits,
@@ -608,7 +609,7 @@ function M.setup(opts)
 		prev = function() K.jump(false) end,
 	}
 	vim.api.nvim_create_user_command("AiTrail", function(cmd)
-		local run = subcommands[cmd.fargs[1] or "prompts"]
+		local run = subcommands[cmd.fargs[1] or "review"]
 		if not run then
 			Snacks.notify.error("AiTrail: unknown subcommand " .. cmd.fargs[1])
 			return

@@ -149,7 +149,7 @@ end
 -- Recent transcripts mark typed prompts with origin.kind "human".
 -- Older ones have no origin: a plain string that is not a tag counts.
 local function prompt_text(d)
-	if d.isMeta or d.isSidechain or type(d.message) ~= "table" then
+	if d.isMeta or d.isSidechain or d.isCompactSummary or type(d.message) ~= "table" then
 		return nil
 	end
 	local origin = d.origin

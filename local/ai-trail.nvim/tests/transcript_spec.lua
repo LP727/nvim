@@ -4,7 +4,7 @@ local T = require("ai_trail.transcript")
 local fixture = "tests/fixture.jsonl"
 local prompts = T.parse(fixture)
 
-check("typed prompts only", #prompts, 2)
+check("typed prompts only, no compaction summary", #prompts, 2)
 check("first prompt text", prompts[1].text, "Add a greeting")
 check("answer collected", prompts[1].answer, { "Adding it." })
 check("created file is one hunk", #prompts[1].hunks, 1)

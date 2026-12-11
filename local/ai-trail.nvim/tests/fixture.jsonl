@@ -1,6 +1,7 @@
 {"type":"custom-title","customTitle":"Fixture session","sessionId":"s1"}
 {"parentUuid":null,"isSidechain":false,"type":"user","message":{"role":"user","content":"Add a greeting"},"origin":{"kind":"human"},"timestamp":"2026-03-01T12:00:00.000Z","cwd":"/work/repo"}
 {"type":"user","isMeta":true,"message":{"role":"user","content":"<system-reminder>ignored</system-reminder>"},"cwd":"/work/repo"}
+{"type":"user","isCompactSummary":true,"isVisibleInTranscriptOnly":true,"message":{"role":"user","content":"This session is being continued from a previous conversation."},"cwd":"/work/repo"}
 {"isSidechain":false,"type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":"Adding it."}]}}
 {"isSidechain":false,"type":"assistant","message":{"role":"assistant","content":[{"type":"tool_use","id":"t1","name":"Write","input":{}}]}}
 {"isSidechain":false,"type":"user","timestamp":"2026-03-01T12:01:00.000Z","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"t1"}]},"toolUseResult":{"type":"create","filePath":"/work/repo/hello.lua","content":"local M = {}\n}\nreturn M\n","structuredPatch":[],"originalFile":null}}

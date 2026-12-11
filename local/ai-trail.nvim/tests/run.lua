@@ -14,7 +14,7 @@ function _G.check(name, got, want)
 	end
 end
 
-for _, spec in ipairs({ "transcript", "git", "marks" }) do
+for _, spec in ipairs({ "transcript", "git", "marks", "model", "claude", "review" }) do
 	dofile("tests/" .. spec .. "_spec.lua")
 end
 

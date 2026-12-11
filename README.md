@@ -155,23 +155,31 @@ curl -fsSL https://raw.githubusercontent.com/jesseduffield/lazygit/HEAD/install.
 The update acn be performed by running the [Install lazygit](#install-lazigit) command.
 
 ### AI edit trail
-`local/ai-trail.nvim` lists the prompts of a Claude Code session and opens the code each prompt changed. It reads the session transcripts in `~/.claude/projects/`. Edits made by subagents or by Codex are not in those transcripts.
+`local/ai-trail.nvim` leads from the prompts of Claude Code sessions to the code they changed. It reads the session transcripts in `~/.claude/projects/`. Edits made by subagents or by Codex are not in those transcripts.
 
-| Keys         | Does                                         |
-| ------------ | -------------------------------------------- |
-| `<leader>ap` | prompts of the newest session here           |
-| `<leader>ae` | every edit of that session                   |
-| `<leader>ac` | commits of HEAD that hold AI edits           |
-| `<leader>as` | sessions that ran in this folder             |
-| `<leader>aS` | sessions anywhere                            |
-| `<leader>am` | toggles the marks on AI-edited lines         |
-| `<leader>ao` | toggles the lines the AI removed, inline     |
-| `<leader>ad` | opens this file before and after the edits   |
-| `]e` `[e`    | next and previous AI hunk in the buffer      |
+`<leader>aa` opens the review. The top box lists the commits of HEAD that hold AI edits, with "working" for edits not committed yet. The bottom box lists the prompts behind them. A commit holds a hunk when it was made after the edit and adds at least half of the hunk's lines.
 
-Picking a prompt, a commit or a list of edits sets which hunks the marks show. A commit holds a hunk when it was made after the edit and adds at least half of the hunk's lines.
+| Key in a box     | Does                                    |
+| ---------------- | --------------------------------------- |
+| `Enter`          | selects the item under the cursor       |
+| `V`, then Enter  | selects a range                         |
+| `a`              | selects every item                      |
+| `Tab`            | moves to the other box                  |
+| `<BS>`           | goes back from the second step          |
 
-In a picker, Enter goes one level down, `<a-a>` lists all the edits shown, `<a-b>` goes back, `<a-s>` picks another session and `<a-c>` opens the item's file before and after. `<c-q>` sends edits to quickfix.
+Picking commits lists their prompts, and picking prompts lists their commits. When only one matches, the review opens at once. The review tab lists the files on the left and opens them on the right, with the AI hunks marked.
+
+| Key in the review | Does                                        |
+| ----------------- | ------------------------------------------- |
+| `]f` `[f`         | next and previous file                      |
+| `]e` `[e`         | next and previous hunk                      |
+| `o`               | toggles the marks and the removed lines     |
+| `c`               | asks Claude about the hunk under the cursor |
+| `q`               | closes the review                           |
+
+`c` opens the question in a float, filled with the hunk, the file and the line. `<C-s>` sends it to the session that made the hunk when it is still running, else to a session running in the repository, else to a new one. The session opens in a vertical split, the question is pasted into its input box, and Enter sends it.
+
+The older pickers stay: `<leader>ap` prompts of the newest session, `<leader>ae` its edits, `<leader>ac` commits, `<leader>as` and `<leader>aS` sessions.
 
 Tests: `cd local/ai-trail.nvim && nvim -l tests/run.lua`
 

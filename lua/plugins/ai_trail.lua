@@ -8,6 +8,7 @@ return {
 	cmd = "AiTrail",
 	opts = {},
 	keys = {
+		{ "<leader>aa", "<cmd>AiTrail review<cr>", desc = "Review AI edits by commit or prompt" },
 		{ "<leader>ap", "<cmd>AiTrail prompts<cr>", desc = "AI prompts of the last session" },
 		{ "<leader>ae", "<cmd>AiTrail edits<cr>", desc = "AI edits of the last session" },
 		{ "<leader>ac", "<cmd>AiTrail commits<cr>", desc = "Commits with AI edits" },
