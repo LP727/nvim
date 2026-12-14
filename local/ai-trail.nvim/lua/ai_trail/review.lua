@@ -165,7 +165,7 @@ function M.select(model)
 		col = col,
 		width = width,
 		height = top_h,
-		title = " Commits with AI edits ",
+		title = " Commits ",
 	})
 	local bot_buf, bot_win = list_win(prompt_lines, {
 		enter = #model.commits == 0,
@@ -173,7 +173,7 @@ function M.select(model)
 		col = col,
 		width = width,
 		height = bot_h,
-		title = " Prompts with edits in this repository ",
+		title = " Prompts ",
 		footer = HELP,
 	})
 
