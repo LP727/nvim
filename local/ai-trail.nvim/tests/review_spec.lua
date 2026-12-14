@@ -74,10 +74,26 @@ check("the range opens the review tab", R.state ~= nil, true)
 check("one file in the review", R.state.files, { file })
 check(
 	"header names the file and its rank",
-	R.winbar():find("hello.lua", 1, true) ~= nil and R.winbar():find("1/1", 1, true) ~= nil,
+	R.winbar():find("hello.lua", 1, true) ~= nil
+		and R.winbar():find("1/1", 1, true) ~= nil
+		and not R.winbar():find("]f", 1, true),
 	true
 )
 check("marks are on", K.enabled and K.overlay, true)
+local tree_win = R.state.tree_win
+check("the tree lists the file with its counts", lines_of(tree_win), { "  hello.lua  +4 -1" })
+check("a click opens a file", vim.fn.maparg("<LeftRelease>", "n", false, true).buffer, nil)
+local keys_win = vim.api.nvim_win_call(tree_win, function() return vim.fn.win_getid(vim.fn.winnr("k")) end)
+check("the keys sit above the tree", lines_of(keys_win), {
+	" ]f [f: prev,next file",
+	" ]e [e: prev,next hunk",
+	" c: send to Claude",
+	" o: hunk overlay toggle",
+	" q: close",
+})
+vim.api.nvim_set_current_win(tree_win)
+check("the tree maps a click", vim.fn.maparg("<LeftRelease>", "n", false, true).buffer, 1)
+vim.api.nvim_set_current_win(R.state.editor)
 local buf = vim.api.nvim_get_current_buf()
 check("hunks placed", #K.placed[buf] > 0, true)
 check("cursor on the first hunk", vim.fn.line("."), K.placed[buf][1].start)
@@ -87,7 +103,6 @@ check("the hunk shows the Claude hint", #vim.api.nvim_buf_get_extmarks(buf, hint
 
 keys("o")
 check("o turns the marks off", K.enabled, false)
-check("the header says so", R.winbar():find("marks off", 1, true) ~= nil, true)
 keys("o")
 
 vim.api.nvim_win_set_cursor(0, { K.placed[buf][1].start, 0 })

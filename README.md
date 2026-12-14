@@ -170,15 +170,17 @@ The update acn be performed by running the [Install lazygit](#install-lazigit) c
 
 The box on the right lists the files of the item under the cursor.
 
-Picking commits lists their prompts, and picking prompts lists their commits. When only one matches, the review opens at once. The review tab lists the files on the left and opens them on the right, with the AI hunks marked.
+Picking commits lists their prompts, and picking prompts lists their commits. When only one matches, the review opens at once. The review tab shows the keys and a file tree on the left, with the lines each file gained and lost, and opens the files on the right with the AI hunks marked.
 
-| Key in the review | Does                                        |
-| ----------------- | ------------------------------------------- |
-| `]f` `[f`         | next and previous file                      |
-| `]e` `[e`         | next and previous hunk                      |
-| `o`               | toggles the marks and the removed lines     |
-| `c`               | asks Claude about the hunk under the cursor |
-| `q`               | closes the review                           |
+| Key in the review | Does                     |
+| ----------------- | ------------------------ |
+| `]f` `[f`         | next and previous file   |
+| `]e` `[e`         | next and previous hunk   |
+| `c`               | sends the hunk to Claude |
+| `o`               | toggles the hunk overlay |
+| `q`               | closes the review        |
+
+Clicking a file in the tree opens it, and clicking a folder folds it.
 
 `c` opens the question in a float, filled with the hunk, the file and the line. `<C-s>` sends it to the session that made the hunk when it is still running, else to a session running in the repository, else to a new one. The session opens in a vertical split, the question is pasted into its input box, and Enter sends it.
 

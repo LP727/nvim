@@ -8,6 +8,7 @@ local T = require("ai_trail.transcript")
 local Model = require("ai_trail.model")
 local K = require("ai_trail.marks")
 local Claude = require("ai_trail.claude")
+local Tree = require("ai_trail.tree")
 
 local M = {}
 
@@ -348,29 +349,24 @@ end
 
 -- Review tab
 
-local function count_in(file, hunks)
-	local n = 0
-	for _, h in ipairs(hunks) do
-		if h.file == file then
-			n = n + 1
-		end
-	end
-	return n
-end
+local tree_ns = vim.api.nvim_create_namespace("ai_trail_tree")
 
--- Returns the text of the editor's header.
+local KEYS = {
+	" ]f [f: prev,next file",
+	" ]e [e: prev,next hunk",
+	" c: send to Claude",
+	" o: hunk overlay toggle",
+	" q: close",
+}
+
+-- Returns the text of the editor's header: the file and its rank.
 function M.winbar()
 	local s = M.state
 	if not s then
 		return ""
 	end
 	local name = rel(s.files[s.idx], s.root):gsub("%%", "%%%%")
-	return table.concat({
-		"%#Title# " .. name .. " %*",
-		("%d/%d"):format(s.idx, #s.files),
-		"   ]f [f file   ]e [e hunk   o marks " .. (K.enabled and "on" or "off"),
-		"   c to Claude   q close",
-	}, "  ")
+	return ("%%#Title# %s %%*  %d/%d"):format(name, s.idx, #s.files)
 end
 
 local function hint(buf)
@@ -381,7 +377,7 @@ local function hint(buf)
 	local p = K.hunk_at(buf, vim.fn.line("."))
 	if p then
 		vim.api.nvim_buf_set_extmark(buf, ns, p.start - 1, 0, {
-			virt_text = { { " c: to Claude ", "DiagnosticVirtualTextHint" } },
+			virt_text = { { " c: send to Claude ", "DiagnosticVirtualTextHint" } },
 			virt_text_pos = "eol",
 		})
 	end
@@ -403,8 +399,38 @@ local function toggle_marks()
 	K.enabled = not K.enabled
 	K.overlay = K.enabled
 	K.refresh_all()
-	vim.cmd("redrawstatus")
 	hint(vim.api.nvim_get_current_buf())
+end
+
+-- Draws the file tree and remembers which line holds which item.
+local function draw_tree()
+	local s = M.state
+	local lines, items, hls = Tree.render(s.tree, s.collapsed)
+	s.items = items
+	vim.bo[s.tree_buf].modifiable = true
+	vim.api.nvim_buf_set_lines(s.tree_buf, 0, -1, false, lines)
+	vim.bo[s.tree_buf].modifiable = false
+	vim.api.nvim_buf_clear_namespace(s.tree_buf, tree_ns, 0, -1)
+	for _, h in ipairs(hls) do
+		vim.api.nvim_buf_set_extmark(s.tree_buf, tree_ns, h[1] - 1, h[2], { end_col = h[3], hl_group = h[4] })
+	end
+end
+
+-- Moves the tree cursor to the line of a file, unfolding its folders.
+local function reveal(file)
+	local s = M.state
+	local path = rel(file, s.root)
+	for dir in pairs(s.collapsed) do
+		if path:sub(1, #dir + 1) == dir .. "/" then
+			s.collapsed[dir] = nil
+		end
+	end
+	draw_tree()
+	for i, it in ipairs(s.items) do
+		if it.file == file and vim.api.nvim_win_is_valid(s.tree_win) then
+			vim.api.nvim_win_set_cursor(s.tree_win, { i, 0 })
+		end
+	end
 end
 
 -- Maps the review keys on a buffer, once.
@@ -419,8 +445,8 @@ local function map_review_keys(buf)
 	map("[f", function() M.show((s.idx - 2) % #s.files + 1) end, "Previous file")
 	map("]e", function() K.jump(true) end, "Next AI hunk")
 	map("[e", function() K.jump(false) end, "Previous AI hunk")
-	map("o", toggle_marks, "Toggle AI marks")
-	map("c", to_claude, "Ask Claude about this hunk")
+	map("o", toggle_marks, "Toggle the hunk overlay")
+	map("c", to_claude, "Send this hunk to Claude")
 	map("q", M.close, "Close the review")
 end
 
@@ -441,11 +467,29 @@ function M.show(i)
 		vim.api.nvim_win_set_cursor(s.editor, { starts[1], 0 })
 		vim.cmd("normal! zz")
 	end
-	if vim.api.nvim_win_is_valid(s.list) then
-		vim.api.nvim_win_set_cursor(s.list, { i, 0 })
-	end
+	reveal(s.files[i])
 	hint(buf)
 	vim.cmd("redrawstatus")
+end
+
+-- Opens the file on a tree line, or folds and unfolds the folder there.
+local function activate(line)
+	local s = M.state
+	local it = s and s.items[line]
+	if not it then
+		return
+	end
+	if it.dir then
+		s.collapsed[it.dir] = not s.collapsed[it.dir] or nil
+		draw_tree()
+		vim.api.nvim_win_set_cursor(s.tree_win, { math.min(line, #s.items), 0 })
+		return
+	end
+	for i, f in ipairs(s.files) do
+		if f == it.file then
+			return M.show(i)
+		end
+	end
 end
 
 local function cleanup()
@@ -478,7 +522,27 @@ function M.close()
 	end
 end
 
+local function scratch(lines)
+	local buf = vim.api.nvim_get_current_buf()
+	vim.api.nvim_buf_set_lines(buf, 0, -1, false, lines)
+	vim.bo[buf].buftype = "nofile"
+	vim.bo[buf].bufhidden = "wipe"
+	vim.bo[buf].swapfile = false
+	vim.bo[buf].modifiable = false
+	local win = vim.api.nvim_get_current_win()
+	vim.wo[win].winfixwidth = true
+	vim.wo[win].number = false
+	vim.wo[win].relativenumber = false
+	vim.wo[win].signcolumn = "no"
+	vim.wo[win].statuscolumn = ""
+	vim.wo[win].wrap = false
+	return buf, win
+end
+
 -- Opens the review tab for hunks.
+--
+-- The left column holds the keys over the file tree. The editor on the
+-- right shows one file at a time, with its AI hunks marked.
 function M.review(model, hunks, label)
 	if #hunks == 0 then
 		Snacks.notify.info("No AI hunks in " .. label)
@@ -488,47 +552,55 @@ function M.review(model, hunks, label)
 		M.close()
 	end
 
-	local files, seen = {}, {}
+	local stats, entries = {}, {}
 	for _, h in ipairs(hunks) do
-		if not seen[h.file] then
-			seen[h.file] = true
-			files[#files + 1] = h.file
+		local add, del = T.stat(h)
+		local st = stats[h.file]
+		if not st then
+			st = { rel = rel(h.file, model.root), file = h.file, add = 0, del = 0 }
+			stats[h.file] = st
+			entries[#entries + 1] = st
 		end
+		st.add, st.del = st.add + add, st.del + del
 	end
-	table.sort(files, function(a, b) return rel(a, model.root) < rel(b, model.root) end)
+	local tree = Tree.build(entries)
 
 	vim.cmd("tabnew")
 	local editor = vim.api.nvim_get_current_win()
-	vim.cmd("topleft 40vnew")
-	local list = vim.api.nvim_get_current_win()
-	local list_buf = vim.api.nvim_get_current_buf()
-	local lines = vim.tbl_map(function(f) return ("%s (%d)"):format(rel(f, model.root), count_in(f, hunks)) end, files)
-	vim.api.nvim_buf_set_lines(list_buf, 0, -1, false, lines)
-	vim.bo[list_buf].buftype = "nofile"
-	vim.bo[list_buf].bufhidden = "wipe"
-	vim.bo[list_buf].modifiable = false
-	vim.wo[list].winfixwidth = true
-	vim.wo[list].cursorline = true
-	vim.wo[list].number = false
-	vim.wo[list].winbar = "%#Title# " .. label:gsub("%%", "%%%%") .. " %*"
+	vim.cmd("topleft 44vnew")
+	local tree_buf, tree_win = scratch({})
+	vim.wo[tree_win].cursorline = true
+	vim.wo[tree_win].winbar = "%#Title# " .. label:gsub("%%", "%%%%") .. " %*"
+	vim.cmd(("aboveleft %dnew"):format(#KEYS))
+	local keys_buf, keys_win = scratch(KEYS)
+	vim.wo[keys_win].winfixheight = true
+	vim.wo[keys_win].winbar = "%#Title# ai-trail %*"
+	vim.api.nvim_set_current_win(tree_win)
 
 	M.state = {
 		tab = vim.api.nvim_get_current_tabpage(),
 		editor = editor,
-		list = list,
-		files = files,
+		tree_win = tree_win,
+		tree_buf = tree_buf,
+		tree = tree,
+		collapsed = {},
+		items = {},
+		files = Tree.order(tree),
 		hunks = hunks,
 		root = model.root,
 		idx = 1,
 		mapped = {},
 	}
 	vim.wo[editor].winbar = "%{%v:lua.require'ai_trail.review'.winbar()%}"
+	draw_tree()
 
-	local function lmap(lhs, fn) vim.keymap.set("n", lhs, fn, { buffer = list_buf, nowait = true }) end
-	lmap("<CR>", function() M.show(vim.fn.line(".")) end)
-	lmap("]f", function() M.show(M.state.idx % #files + 1) end)
-	lmap("[f", function() M.show((M.state.idx - 2) % #files + 1) end)
-	lmap("q", M.close)
+	local function tmap(lhs, fn, buf) vim.keymap.set("n", lhs, fn, { buffer = buf or tree_buf, nowait = true }) end
+	tmap("<CR>", function() activate(vim.fn.line(".")) end)
+	tmap("<LeftRelease>", function() activate(vim.fn.line(".")) end)
+	tmap("]f", function() M.show(M.state.idx % #M.state.files + 1) end)
+	tmap("[f", function() M.show((M.state.idx - 2) % #M.state.files + 1) end)
+	tmap("q", M.close)
+	tmap("q", M.close, keys_buf)
 
 	local group = vim.api.nvim_create_augroup("ai_trail_review", { clear = true })
 	vim.api.nvim_create_autocmd("CursorMoved", {
