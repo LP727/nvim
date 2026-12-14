@@ -1,0 +1,71 @@
+#!/usr/bin/env bash
+# Opens a trail of code spots in the running nvim, or in a new kitty window.
+#
+# The nvim picked has a screen attached. One whose cwd is in the trail's
+# root comes first, then the one started last. Without any, kitty starts
+# a new nvim in the root.
+set -euo pipefail
+
+example() {
+	cat >&2 <<'TXT'
+example: ai-trail-open /tmp/trail.json
+trail.json holds:
+  {"title": "Boot sequence", "root": "/path/to/repo", "session": "<session id>",
+   "spots": [{"file": "src/boot.c", "start": 40, "end": 58,
+              "text": "void boot(void)", "note": "Waits for the clock"}]}
+TXT
+}
+
+trail=${1:-}
+if [ -z "$trail" ]; then
+	echo "error: missing the trail file" >&2
+	example
+	exit 2
+fi
+if [ ! -f "$trail" ]; then
+	echo "error: trail: got \`$trail\`, takes an existing JSON file" >&2
+	example
+	exit 2
+fi
+if ! root=$(jq -er '.root' "$trail" 2>/dev/null) || ! jq -e '.spots | length > 0' "$trail" >/dev/null 2>&1; then
+	echo "error: trail: \`$trail\` needs root and at least one spot" >&2
+	example
+	exit 2
+fi
+trail=$(realpath "$trail")
+case "$trail" in *"'"*)
+	echo "error: trail: got \`$trail\`, takes a path without single quotes" >&2
+	example
+	exit 2
+	;;
+esac
+root=${root%/}
+cmd="AiTrail spots $trail"
+
+best=""
+fallback=""
+for sock in $(ls -t "${XDG_RUNTIME_DIR:-/tmp}"/nvim.*.0 2>/dev/null); do
+	pid=${sock##*/nvim.}
+	pid=${pid%.0}
+	kill -0 "$pid" 2>/dev/null || continue
+	uis=$(timeout 2 nvim --server "$sock" --remote-expr 'len(nvim_list_uis())' 2>/dev/null) || continue
+	[ "${uis:-0}" -gt 0 ] || continue
+	cwd=$(timeout 2 nvim --server "$sock" --remote-expr 'getcwd()' 2>/dev/null) || continue
+	fallback=${fallback:-$sock}
+	case "$cwd/" in "$root"/*) best=${best:-$sock} ;; esac
+done
+
+target=${best:-$fallback}
+if [ -n "$target" ]; then
+	# The command runs from the main loop, where it may open windows.
+	timeout 5 nvim --server "$target" \
+		--remote-expr "luaeval('vim.schedule(function() vim.cmd(_A) end)', '$cmd')" >/dev/null
+	echo "opened in the running nvim ($target)"
+elif command -v kitty >/dev/null; then
+	kitty --detach --directory "$root" nvim -c "$cmd"
+	echo "opened in a new kitty window"
+else
+	echo "error: no nvim with a screen is running, and kitty is not installed" >&2
+	echo "run: nvim -c '$cmd'" >&2
+	exit 1
+fi

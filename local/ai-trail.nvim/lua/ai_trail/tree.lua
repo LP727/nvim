@@ -1,7 +1,8 @@
 -- Lays out files as a folder tree, for the review's file list.
 local M = {}
 
--- Builds the tree of entries { rel, file, add, del }.
+-- Builds the tree of entries { rel, file, add, del }. An entry with a
+-- label shows it in place of the counts.
 --
 -- A folder whose only child is one folder is merged with it, so a chain
 -- such as src/crypto/ takes one line.
@@ -64,10 +65,15 @@ function M.render(root, collapsed)
 		for _, f in ipairs(files) do
 			local head = indent .. "  " .. f.name .. "  "
 			local add, del = "+" .. f.add, "-" .. f.del
-			lines[#lines + 1] = head .. add .. " " .. del
 			items[#items + 1] = { file = f.file }
-			hls[#hls + 1] = { #lines, #head, #head + #add, "Added" }
-			hls[#hls + 1] = { #lines, #head + #add + 1, #lines[#lines], "Removed" }
+			if f.label then
+				lines[#lines + 1] = head .. f.label
+				hls[#hls + 1] = { #lines, #head, #lines[#lines], "AiTrailSpot" }
+			else
+				lines[#lines + 1] = head .. add .. " " .. del
+				hls[#hls + 1] = { #lines, #head, #head + #add, "Added" }
+				hls[#hls + 1] = { #lines, #head + #add + 1, #lines[#lines], "Removed" }
+			end
 			if f.gone then
 				local from = #lines[#lines]
 				lines[#lines] = lines[#lines] .. "  removed"

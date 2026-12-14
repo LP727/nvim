@@ -155,9 +155,16 @@ curl -fsSL https://raw.githubusercontent.com/jesseduffield/lazygit/HEAD/install.
 The update acn be performed by running the [Install lazygit](#install-lazigit) command.
 
 ### AI edit trail
-`local/ai-trail.nvim` leads from the prompts of Claude Code sessions to the code they changed. It reads the session transcripts in `~/.claude/projects/`. Edits made by subagents or by Codex are not in those transcripts.
+`local/ai-trail.nvim` leads from the prompts of Claude Code sessions to the code they
+changed. It reads the session transcripts in `~/.claude/projects/`. Edits made by
+subagents or by Codex are not in those transcripts.
 
-`<leader>aa` opens the review. The Commits box lists the commits of HEAD that hold AI edits, with "working" for edits not committed yet. The Prompts box lists the prompts behind them. A commit holds a hunk when it was made after the edit and adds at least half of the hunk's lines. In a repository the AI has not edited, or on a machine without Claude Code, the Commits box lists the plain history, Prompts stays empty, and a commit opens straight into its git diff.
+`<leader>aa` opens the review. The Commits box lists the commits of HEAD that hold AI
+edits, with "working" for edits not committed yet. The Prompts box lists the prompts
+behind them. A commit holds a hunk when it was made after the edit and adds at least half
+of the hunk's lines. In a repository the AI has not edited, or on a machine without Claude
+Code, the Commits box lists the plain history, Prompts stays empty, and a commit opens
+straight into its git diff.
 
 | Key in a box  | Does                                         |
 | ------------- | -------------------------------------------- |
@@ -170,7 +177,10 @@ The update acn be performed by running the [Install lazygit](#install-lazigit) c
 
 The box on the right lists the files of the item under the cursor.
 
-Picking commits lists their prompts, and picking prompts lists their commits. When only one matches, the review opens at once. The review tab shows a file tree on the left, with the lines each file gained and lost. The right side opens one file at a time with the AI hunks marked, under a box listing the keys.
+Picking commits lists their prompts, and picking prompts lists their commits. When only
+one matches, the review opens at once. The review tab shows a file tree on the left, with
+the lines each file gained and lost. The right side opens one file at a time with the AI
+hunks marked, under a box listing the keys.
 
 | Key in the review | Does                     |
 | ----------------- | ------------------------ |
@@ -182,9 +192,22 @@ Picking commits lists their prompts, and picking prompts lists their commits. Wh
 
 Clicking a file in the tree opens it, and clicking a folder folds it.
 
-`c` opens the question in a float, filled with the hunk, the file and the line. `<C-s>` sends it to the session that made the hunk when it is still running, else to a session running in the repository, else to a new one. The session opens in a vertical split, the question is pasted into its input box, and Enter sends it.
+`c` opens the question in a float, filled with the hunk, the file and the line. `<C-s>`
+sends it to the session that made the hunk when it is still running, else to a session
+running in the repository, else to a new one. The session opens in a vertical split, the
+question is pasted into its input box, and Enter sends it.
 
-The older pickers stay: `<leader>ap` prompts of the newest session, `<leader>ae` its edits, `<leader>ac` commits, `<leader>as` and `<leader>aS` sessions.
+The older pickers stay: `<leader>ap` prompts of the newest session, `<leader>ae` its
+edits, `<leader>ac` commits, `<leader>as` and `<leader>aS` sessions.
+
+Claude can open code the other way. Asked to show code, the `show-code` skill writes a
+trail of spots and runs `local/ai-trail.nvim/bin/ai-trail-open`. The trail opens in the
+running nvim, or in a new kitty window when none runs. Each spot is marked in purple with
+its note above it. The skill is installed by linking it into Claude's skills:
+
+```bash
+ln -s ~/.config/nvim/local/ai-trail.nvim/skill/show-code ~/.claude/skills/show-code
+```
 
 Tests: `cd local/ai-trail.nvim && nvim --headless --clean -c "luafile tests/run.lua"`
 

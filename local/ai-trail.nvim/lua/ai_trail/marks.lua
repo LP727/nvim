@@ -19,6 +19,9 @@ local function define_highlights()
 	vim.api.nvim_set_hl(0, "AiTrailAddLine", { link = "DiffAdd", default = true })
 	vim.api.nvim_set_hl(0, "AiTrailDelete", { link = "Removed", default = true })
 	vim.api.nvim_set_hl(0, "AiTrailDeleteLine", { link = "DiffDelete", default = true })
+	vim.api.nvim_set_hl(0, "AiTrailSpot", { fg = "#957FB8", default = true })
+	vim.api.nvim_set_hl(0, "AiTrailSpotLine", { link = "DiffChange", default = true })
+	vim.api.nvim_set_hl(0, "AiTrailNote", { fg = "#957FB8", italic = true, default = true })
 end
 
 local function hunks_of(path)
@@ -102,12 +105,19 @@ function M.refresh(buf)
 			for _, r in ipairs(place.removed) do
 				rows[#rows + 1] = math.min(r.row, #lines)
 			end
+			-- A trail spot is not a change: it gets its own color and its note.
 			for _, row in ipairs(place.added) do
 				vim.api.nvim_buf_set_extmark(buf, ns, row - 1, 0, {
 					sign_text = "▍",
-					sign_hl_group = "AiTrailAdd",
-					line_hl_group = "AiTrailAddLine",
+					sign_hl_group = h.spot and "AiTrailSpot" or "AiTrailAdd",
+					line_hl_group = h.spot and "AiTrailSpotLine" or "AiTrailAddLine",
 					priority = 20,
+				})
+			end
+			if h.note and h.note ~= "" then
+				vim.api.nvim_buf_set_extmark(buf, ns, place.start - 1, 0, {
+					virt_lines = { { { "▶ " .. h.note, "AiTrailNote" } } },
+					virt_lines_above = true,
 				})
 			end
 			for _, r in ipairs(place.removed) do

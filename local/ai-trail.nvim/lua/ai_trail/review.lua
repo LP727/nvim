@@ -726,6 +726,10 @@ function M.review(model, hunks, label)
 			entries[#entries + 1] = st
 		end
 		st.add, st.del = st.add + add, st.del + del
+		if h.spot then
+			st.spots = (st.spots or 0) + 1
+			st.label = plural(st.spots, "spot")
+		end
 	end
 	local tree = Tree.build(entries)
 
@@ -769,7 +773,7 @@ function M.review(model, hunks, label)
 		tree = tree,
 		collapsed = {},
 		items = {},
-		files = Tree.order(tree),
+		files = model.order or Tree.order(tree),
 		hunks = hunks,
 		owner = model.owner,
 		shown_at = {},

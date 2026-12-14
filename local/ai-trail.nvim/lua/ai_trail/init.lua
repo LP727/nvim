@@ -589,6 +589,13 @@ function M.setup(opts)
 		prompts = function() M.prompts() end,
 		edits = M.edits,
 		commits = M.commits,
+		spots = function(args)
+			if not args[2] then
+				Snacks.notify.error("AiTrail spots: missing the trail file\n" .. require("ai_trail.spots").EXAMPLE)
+				return
+			end
+			require("ai_trail.spots").open(vim.fn.expand(args[2]))
+		end,
 		sessions = function(args) M.sessions({ all = args[2] == "all" }) end,
 		marks = function()
 			if ensure_scope() then
