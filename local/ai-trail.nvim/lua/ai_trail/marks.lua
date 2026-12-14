@@ -74,10 +74,12 @@ function M.refresh(buf)
 	vim.b[buf].ai_trail_starts = nil
 	M.placed[buf] = nil
 	M.blocks[buf] = nil
-	if not M.enabled or vim.bo[buf].buftype ~= "" then
+	-- A file shown from git history names the file it stands for.
+	local file = vim.b[buf].ai_trail_file
+	if not M.enabled or (vim.bo[buf].buftype ~= "" and not file) then
 		return
 	end
-	local hunks = hunks_of(vim.api.nvim_buf_get_name(buf))
+	local hunks = hunks_of(file or vim.api.nvim_buf_get_name(buf))
 	if #hunks == 0 then
 		return
 	end

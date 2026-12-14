@@ -447,8 +447,10 @@ function M.winbar()
 	if not s then
 		return ""
 	end
-	local name = rel(s.files[s.idx], s.root):gsub("%%", "%%%%")
-	return ("%%#Title# %s %%*  %d/%d"):format(name, s.idx, #s.files)
+	local file = s.files[s.idx]
+	local name = rel(file, s.root):gsub("%%", "%%%%")
+	local note = s.shown_at[file] and ("  %#Comment#removed, shown as of " .. s.shown_at[file] .. "%*") or ""
+	return ("%%#Title# %s %%*  %d/%d%s"):format(name, s.idx, #s.files, note)
 end
 
 local function hint(buf)
@@ -559,6 +561,44 @@ function M.next_hunk(forward)
 	end
 end
 
+-- Opens a file that this checkout no longer has, as of its newest commit.
+--
+-- The buffer is read-only, and stands for the file so its hunks are marked.
+-- A hunk that removed the file itself shows the file before that commit.
+local function open_removed(file)
+	local s = M.state
+	local newest, path
+	for _, h in ipairs(s.hunks) do
+		local c = s.owner[h]
+		if h.file == file then
+			path = path or h.path
+			if c and c.sha and (not newest or c.time > newest.time) then
+				newest = c
+			end
+		end
+	end
+	local rev = newest and newest.sha or "HEAD"
+	local function show_at(r)
+		local out = vim.system({ "git", "-C", s.root, "show", r .. ":" .. (path or "") }, { text = true }):wait()
+		return out.code == 0 and out.stdout or nil
+	end
+	local text = (show_at(rev) or show_at(rev .. "^") or ""):gsub("\n$", "")
+	local name = ("ai-trail://%s/%s"):format(newest and newest.short or "HEAD", path or file)
+	local buf = vim.fn.bufnr(name)
+	if buf == -1 then
+		buf = vim.api.nvim_create_buf(true, true)
+		vim.api.nvim_buf_set_name(buf, name)
+		vim.api.nvim_buf_set_lines(buf, 0, -1, false, vim.split(text, "\n", { plain = true, trimempty = false }))
+		vim.bo[buf].modifiable = false
+		vim.bo[buf].bufhidden = "hide"
+		vim.bo[buf].filetype = vim.filetype.match({ filename = file }) or ""
+		vim.b[buf].ai_trail_file = file
+		s.removed_bufs[#s.removed_bufs + 1] = buf
+	end
+	vim.api.nvim_win_set_buf(s.editor, buf)
+	s.shown_at[file] = newest and newest.short or "HEAD"
+end
+
 -- Shows file i of the review in the editor window.
 function M.show(i)
 	local s = M.state
@@ -567,7 +607,11 @@ function M.show(i)
 	end
 	s.idx = i
 	vim.api.nvim_set_current_win(s.editor)
-	vim.cmd.edit(vim.fn.fnameescape(s.files[i]))
+	if vim.fn.filereadable(s.files[i]) == 1 then
+		vim.cmd.edit(vim.fn.fnameescape(s.files[i]))
+	else
+		open_removed(s.files[i])
+	end
 	local buf = vim.api.nvim_get_current_buf()
 	map_review_keys(buf)
 	K.refresh(buf)
@@ -614,6 +658,11 @@ local function cleanup()
 				pcall(vim.keymap.del, "n", lhs, { buffer = buf })
 			end
 			vim.api.nvim_buf_clear_namespace(buf, ns, 0, -1)
+		end
+	end
+	for _, buf in ipairs(s.removed_bufs) do
+		if vim.api.nvim_buf_is_valid(buf) then
+			pcall(vim.api.nvim_buf_delete, buf, { force = true })
 		end
 	end
 	K.enabled = false
@@ -666,7 +715,13 @@ function M.review(model, hunks, label)
 		local add, del = T.stat(h)
 		local st = stats[h.file]
 		if not st then
-			st = { rel = rel(h.file, model.root), file = h.file, add = 0, del = 0 }
+			st = {
+				rel = rel(h.file, model.root),
+				file = h.file,
+				add = 0,
+				del = 0,
+				gone = vim.fn.filereadable(h.file) == 0,
+			}
 			stats[h.file] = st
 			entries[#entries + 1] = st
 		end
@@ -716,6 +771,9 @@ function M.review(model, hunks, label)
 		items = {},
 		files = Tree.order(tree),
 		hunks = hunks,
+		owner = model.owner,
+		shown_at = {},
+		removed_bufs = {},
 		root = model.root,
 		idx = 1,
 		mapped = {},

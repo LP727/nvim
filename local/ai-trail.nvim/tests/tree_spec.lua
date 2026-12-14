@@ -33,3 +33,6 @@ check("files follow the tree order", Tree.order(root), {
 local folded = Tree.render(root, { ["src/crypto"] = true })
 check("a folded folder hides its files", folded[4], "  ▸ crypto/")
 check("the next line follows the fold", folded[5], "    main.c  +2 -2")
+
+local gone = Tree.render(Tree.build({ { rel = "old.c", file = "/r/old.c", add = 2, del = 0, gone = true } }), {})
+check("a removed file says so", gone, { "  old.c  +2 -0  removed" })

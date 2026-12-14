@@ -195,7 +195,7 @@ end
 -- same way. Output without commit headers, such as `git diff`, gives one
 -- commit with no sha.
 function M.parse_hunks(text, root)
-	local commits, c, file, created, h = {}, nil, nil, false, nil
+	local commits, c, file, path, created, h = {}, nil, nil, nil, false, nil
 	for line in vim.gsplit(text, "\n", { plain = true }) do
 		if line:sub(1, 1) == "\30" then
 			local sha, short, time, subject = line:sub(2):match("^(%x+)\31(%x+)\31(%d+)\31(.*)$")
@@ -211,11 +211,13 @@ function M.parse_hunks(text, root)
 		elseif not h and line:find("^%-%-%- /dev/null") then
 			created = true
 		elseif not h and line:find("^%+%+%+ b/") then
-			file = root .. "/" .. line:sub(7)
+			path = line:sub(7)
+			file = root .. "/" .. path
 		elseif file and line:find("^@@ ") then
 			local old_s, ol, ns, nl = line:match("^@@ %-(%d+),?(%d*) %+(%d+),?(%d*) @@")
 			h = {
 				file = file,
+				path = path,
 				old_start = tonumber(old_s),
 				old_lines = ol == "" and 1 or tonumber(ol),
 				new_start = tonumber(ns),

@@ -149,8 +149,16 @@ function M.load(dir, opts)
 	for _, s in ipairs(sessions) do
 		for _, p in ipairs(T.load(s)) do
 			for _, h in ipairs(p.hunks) do
-				if path_of(h.file) then
-					hunks[#hunks + 1] = h
+				-- The copy points at this checkout's file, whatever worktree
+				-- the edit was made in.
+				local path = path_of(h.file)
+				if path then
+					local copy = {}
+					for k, v in pairs(h) do
+						copy[k] = v
+					end
+					copy.file, copy.path = root .. "/" .. path, path
+					hunks[#hunks + 1] = copy
 				end
 			end
 		end
@@ -158,7 +166,7 @@ function M.load(dir, opts)
 
 	G.depth = opts.depth
 	local commits = G.log(root)
-	local map = G.match(commits, hunks, path_of)
+	local map = G.match(commits, hunks, function(file) return file:sub(#root + 2) end)
 
 	local cache = {}
 	local function placeable(h)

@@ -68,6 +68,11 @@ function M.render(root, collapsed)
 			items[#items + 1] = { file = f.file }
 			hls[#hls + 1] = { #lines, #head, #head + #add, "Added" }
 			hls[#hls + 1] = { #lines, #head + #add + 1, #lines[#lines], "Removed" }
+			if f.gone then
+				local from = #lines[#lines]
+				lines[#lines] = lines[#lines] .. "  removed"
+				hls[#hls + 1] = { #lines, from + 2, #lines[#lines], "Comment" }
+			end
 		end
 	end
 	walk(root, 0)

@@ -196,4 +196,35 @@ R.select(two)
 keys("rj<CR>")
 check("a range of commits opens the review at once", R.state ~= nil and #R.state.hunks, 2)
 R.close()
+
+-- A file this checkout no longer has opens as of its newest commit.
+local repo = vim.fn.tempname()
+vim.fn.mkdir(repo .. "/sub", "p")
+vim.fn.writefile({ "int a_value;", "int b_value;" }, repo .. "/sub/old.c")
+local function git(...)
+	vim.system(vim.list_extend({ "git", "-C", repo, "-c", "user.name=t", "-c", "user.email=t@t" }, { ... })):wait()
+end
+git("init", "-q")
+git("add", ".")
+git("commit", "-q", "-m", "add")
+git("rm", "-q", "sub/old.c")
+git("commit", "-q", "-m", "remove")
+local G = require("ai_trail.git")
+local hist = Model.build_git(G.history(repo), G.working(repo))
+hist.root = repo
+R.review(hist, Model.hunks(hist, nil, nil), "history")
+check(
+	"the removed file shows its last content",
+	vim.api.nvim_buf_get_lines(0, 0, -1, false),
+	{ "int a_value;", "int b_value;" }
+)
+check("the view is read-only", vim.bo.modifiable, false)
+check("the header says the file was removed", R.winbar():find("%#Comment#removed, shown as of", 1, true) ~= nil, true)
+check("the header has no doubled percent signs", R.winbar():find("%%", 1, true), nil)
+check("the tree says the file was removed", lines_of(R.state.tree_win)[2]:find("removed", 1, true) ~= nil, true)
+check("its hunks are marked", #K.placed[vim.api.nvim_get_current_buf()] > 0, true)
+local shown = vim.api.nvim_get_current_buf()
+R.close()
+check("closing wipes the removed file's buffer", vim.api.nvim_buf_is_valid(shown), false)
+vim.fn.delete(repo, "rf")
 vim.fn.delete(root, "rf")
