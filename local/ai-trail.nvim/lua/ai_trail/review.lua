@@ -120,7 +120,8 @@ local function chooser(boxes, opts)
 	local width = math.min(160, vim.o.columns - 4)
 	local left_w = math.floor(width * 0.6)
 	local right_w = width - left_w - 2
-	local help_h = #opts.help
+	local INTRO = "Keybinds to navigate this menu:"
+	local help_h = #Keys.render(opts.help, width - 2, INTRO)
 	local avail = vim.o.lines - 6 - (help_h + 2) - 2 * #boxes
 	local heights, used = {}, 0
 	for i, b in ipairs(boxes) do
@@ -143,7 +144,7 @@ local function chooser(boxes, opts)
 		color = COLORS.prompts,
 		focusable = false,
 	})
-	Keys.fill(help_buf, opts.help)
+	Keys.fill(help_buf, opts.help, width - 2, INTRO)
 	wins[#wins + 1] = help_win
 
 	local list_row = row + help_h + 2
@@ -343,7 +344,7 @@ function M.select(model)
 			{ "Enter", "select" },
 			{ "r", "range selection" },
 			{ "a", "all" },
-			{ "left, right", "next box" },
+			{ "← →", "next box" },
 			{ "q", "quit" },
 		},
 		root = model.root,

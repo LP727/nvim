@@ -48,7 +48,7 @@ check("help, files, commits and prompts boxes", #floats, 4)
 check(
 	"help box holds the instructions",
 	vim.api.nvim_buf_get_lines(vim.api.nvim_win_get_buf(floats[1]), 0, 1, false)[1],
-	" Enter: select"
+	" Keybinds to navigate this menu:"
 )
 check("commits box is blue", vim.wo[floats[3]].winhighlight:find("AiTrailCommits", 1, true) ~= nil, true)
 check("prompts box is yellow", vim.wo[floats[4]].winhighlight:find("AiTrailPrompts", 1, true) ~= nil, true)
@@ -87,11 +87,7 @@ local keys_win = R.state.keys_win
 check("a Keybindings box sits above the file", vim.api.nvim_win_get_config(keys_win).title[1][1], " Keybindings ")
 check("the box is yellow", vim.wo[keys_win].winhighlight:find("AiTrailPrompts", 1, true) ~= nil, true)
 check("the box rests on the strip above the editor", vim.api.nvim_win_get_config(keys_win).win, R.state.strip)
-check(
-	"the box holds every key, quit included",
-	table.concat(lines_of(keys_win), " "):find("q: close", 1, true) ~= nil,
-	true
-)
+check("the box holds every key, quit included", table.concat(lines_of(keys_win), " "):find("q%s+close") ~= nil, true)
 local key_ns = vim.api.nvim_get_namespaces().ai_trail_keys
 check("the five keys are colored", #vim.api.nvim_buf_get_extmarks(R.state.keys_buf, key_ns, 0, -1, {}), 5)
 vim.api.nvim_set_current_win(tree_win)
