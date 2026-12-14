@@ -82,20 +82,30 @@ end
 
 -- Opens the session in a vertical split terminal and pastes the text.
 --
--- The text also goes to the clipboard, in case the paste lands early.
+-- The text also goes to the unnamed register and the clipboard, in case
+-- the paste lands early.
 function M.send(text, target, cwd)
-	pcall(vim.fn.setreg, "+", text)
+	vim.fn.setreg('"', text)
+	local where = 'register " (paste it with p)'
+	if vim.fn.has("clipboard") == 1 and pcall(vim.fn.setreg, "+", text) then
+		where = "clipboard"
+	end
+	if vim.fn.executable("claude") == 0 then
+		Snacks.notify.warn("Claude Code is not installed. The question is in the " .. where .. ".")
+		return false
+	end
 	vim.cmd("botright vnew")
 	local buf = vim.api.nvim_get_current_buf()
 	local cmd = target and { "claude", "attach", target.id } or { "claude" }
 	local job = vim.fn.jobstart(cmd, { term = true, cwd = cwd })
 	if job <= 0 then
 		Snacks.notify.error("Could not start " .. table.concat(cmd, " "))
-		return
+		return false
 	end
 	paste_when_ready(buf, job, text)
 	vim.cmd("startinsert")
 	Snacks.notify.info("The question is pasted once Claude is ready. Press Enter there to send it.")
+	return true
 end
 
 -- Opens the question float for a hunk.

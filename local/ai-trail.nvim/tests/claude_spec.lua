@@ -31,3 +31,15 @@ check("template opens with the hunk", t[1], "About this hunk:")
 check("template holds the diff", vim.list_contains(t, "+new"), true)
 check("template names the file and line", vim.list_contains(t, "In file: /r/src/a.c at line 3"), true)
 check("template ends with the question", t[#t], "I'd like to ask: ")
+
+-- Without the claude command, send keeps the question in the clipboard.
+local path = vim.env.PATH
+vim.env.PATH = ""
+local said
+local warn = Snacks.notify.warn
+Snacks.notify.warn = function(m) said = m end
+check("send without claude does not open a terminal", Claude.send("question", nil, "/tmp"), false)
+check("send without claude says so", said and said:find("not installed", 1, true) ~= nil, true)
+check("the question stays in the unnamed register", vim.fn.getreg('"'), "question")
+Snacks.notify.warn = warn
+vim.env.PATH = path

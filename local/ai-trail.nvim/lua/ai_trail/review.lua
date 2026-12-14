@@ -391,6 +391,10 @@ function M.open(cfg)
 		Snacks.notify.warn("Not in a git repository: " .. vim.fn.getcwd())
 		return
 	end
+	if vim.fn.isdirectory(T.projects_dir()) == 0 then
+		Snacks.notify.info("No Claude Code sessions on this machine: " .. T.projects_dir() .. " does not exist")
+		return
+	end
 	if #model.prompts == 0 then
 		Snacks.notify.info("No AI edits found in " .. model.root)
 		return
