@@ -135,4 +135,24 @@ keys("q")
 check("q closes the review", R.state, nil)
 check("closing turns the marks off", K.enabled, false)
 check("closing removes the keys", vim.fn.maparg("c", "n", false, true).buffer, nil)
+
+-- A repository without AI edits shows its plain history and no prompts.
+local bare = vim.tbl_extend("force", {}, hunks[2])
+bare.prompt = nil
+local plain = { short = "p1", subject = "plain", time = 0, hunks = { bare } }
+local gmodel = Model.build_git({ plain }, {})
+gmodel.root = root
+R.select(gmodel)
+local boxes = {}
+for _, w in ipairs(vim.api.nvim_tabpage_list_wins(0)) do
+	local c = vim.api.nvim_win_get_config(w)
+	if c.title then
+		boxes[c.title[1][1]] = w
+	end
+end
+check("the prompts box is empty", lines_of(boxes[" Prompts "]), { "" })
+check("the commit line has no prompt count", lines_of(boxes[" Commits "])[1]:find("prompt", 1, true), nil)
+keys("<CR>")
+check("a commit opens the review at once", R.state ~= nil and #R.state.hunks, 1)
+R.close()
 vim.fn.delete(root, "rf")

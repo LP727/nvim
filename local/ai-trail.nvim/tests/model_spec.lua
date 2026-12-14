@@ -28,3 +28,19 @@ check("hunks of a commit and a prompt", Model.hunks(m, { c1 }, { p2 }), { b })
 check("hunks of a commit, all prompts", Model.hunks(m, { c1 }, nil), { a, b })
 check("hunks of a prompt, all commits", Model.hunks(m, nil, { p3 }), { live })
 check("count", Model.count(m, p2, { c1, c2 }), 2)
+
+-- Plain git history.
+local w1, h1, h2 = { file = "/r/w" }, { file = "/r/x" }, { file = "/r/y" }
+local g1 = { short = "g1", hunks = { h1, h2 } }
+local g2 = { short = "g2", hunks = {} }
+local gm = Model.build_git({ g1, g2 }, { w1 })
+check(
+	"git model lists working first, skips empty commits",
+	vim.tbl_map(function(x) return x.short end, gm.commits),
+	{ "working", "g1" }
+)
+check("git model has no prompts", gm.prompts, {})
+check("git model hunks of a commit", Model.hunks(gm, { g1 }, nil), { h1, h2 })
+check("git model without changes lists only commits", #Model.build_git({ g1 }, {}).commits, 1)
+check("git model commit has no prompts", Model.prompts_of(gm, { g1 }), {})
+check("git model hunks of no prompt", Model.commits_of(gm, {}), {})

@@ -15,6 +15,8 @@ local MIN_LINE = 3
 -- Seconds of slack between the edit time and the commit time.
 local SKEW = 60
 
+local function os_date(epoch) return os.date("!%Y-%m-%dT%H:%M:%SZ", epoch) end
+
 local function git(args)
 	local out = vim.system(vim.list_extend({ "git" }, args), { text = true }):wait()
 	if out.code ~= 0 then
@@ -185,6 +187,71 @@ function M.map(dir, hunks)
 	local commits = M.log(root)
 	local map = M.match(commits, hunks, function(file) return M.repo_path(worktrees, file) end)
 	return map, commits, root
+end
+
+-- Splits `git log -p` or `git diff` output into commits and their hunks.
+--
+-- Hunks take the shape of transcript hunks, so the review shows them the
+-- same way. Output without commit headers, such as `git diff`, gives one
+-- commit with no sha.
+function M.parse_hunks(text, root)
+	local commits, c, file, created, h = {}, nil, nil, false, nil
+	for line in vim.gsplit(text, "\n", { plain = true }) do
+		if line:sub(1, 1) == "\30" then
+			local sha, short, time, subject = line:sub(2):match("^(%x+)\31(%x+)\31(%d+)\31(.*)$")
+			c = { sha = sha, short = short, time = tonumber(time), subject = subject, hunks = {} }
+			commits[#commits + 1] = c
+			file, h = nil, nil
+		elseif line:find("^diff %-%-git ") then
+			file, h, created = nil, nil, false
+			if not c then
+				c = { hunks = {} }
+				commits[#commits + 1] = c
+			end
+		elseif not h and line:find("^%-%-%- /dev/null") then
+			created = true
+		elseif not h and line:find("^%+%+%+ b/") then
+			file = root .. "/" .. line:sub(7)
+		elseif file and line:find("^@@ ") then
+			local old_s, ol, ns, nl = line:match("^@@ %-(%d+),?(%d*) %+(%d+),?(%d*) @@")
+			h = {
+				file = file,
+				old_start = tonumber(old_s),
+				old_lines = ol == "" and 1 or tonumber(ol),
+				new_start = tonumber(ns),
+				new_lines = nl == "" and 1 or tonumber(nl),
+				lines = {},
+				created = created or nil,
+				time = c.time and os_date(c.time) or nil,
+			}
+			c.hunks[#c.hunks + 1] = h
+		elseif h and line:find("^[ +-]") then
+			h.lines[#h.lines + 1] = line
+		end
+	end
+	return commits
+end
+
+local function run(root, args) return git(vim.list_extend({ "-C", root }, args)) or "" end
+
+-- Reads the newest commits of HEAD with their hunks.
+function M.history(root)
+	local out = run(root, {
+		"log",
+		"-n",
+		tostring(M.depth),
+		"-p",
+		"--no-color",
+		"--no-ext-diff",
+		"--format=%x1e%H%x1f%h%x1f%ct%x1f%s",
+	})
+	return M.parse_hunks(out, root)
+end
+
+-- Returns the hunks of the changes not committed yet.
+function M.working(root)
+	local commits = M.parse_hunks(run(root, { "diff", "--no-color", "--no-ext-diff", "HEAD" }), root)
+	return commits[1] and commits[1].hunks or {}
 end
 
 return M

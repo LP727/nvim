@@ -28,8 +28,11 @@ end
 local function plural(n, word) return ("%d %s%s"):format(n, word, n == 1 and "" or "s") end
 
 local function commit_line(model, c)
-	local prompts = Model.prompts_of(model, { c })
 	local when = c.time and os.date("%m-%d %H:%M", c.time) or "           "
+	if model.git_only then
+		return ("%-8s %s  %-9s %s"):format(c.short, when, plural(#c.hunks, "hunk"), c.subject)
+	end
+	local prompts = Model.prompts_of(model, { c })
 	return ("%-8s %s  %-10s %-9s %s"):format(
 		c.short,
 		when,
@@ -193,7 +196,7 @@ local function chooser(boxes, opts)
 
 	local box_wins = {}
 	for i, b in ipairs(boxes) do
-		local buf, win = float(#b.lines > 0 and b.lines or { "(none)" }, {
+		local buf, win = float(b.lines, {
 			enter = i == 1,
 			row = list_row,
 			col = col,
@@ -321,6 +324,11 @@ local function second(model, side, chosen)
 		return finish(others)
 	end
 
+	-- Plain git history has no prompts: the commits go straight to review.
+	if #others == 0 and side == "commits" then
+		return M.review(model, Model.hunks(model, chosen, nil), label_of(chosen, function(c) return c.short end))
+	end
+
 	local kind = side == "commits" and "prompts" or "commits"
 	chooser({
 		{
@@ -391,12 +399,8 @@ function M.open(cfg)
 		Snacks.notify.warn("Not in a git repository: " .. vim.fn.getcwd())
 		return
 	end
-	if vim.fn.isdirectory(T.projects_dir()) == 0 then
-		Snacks.notify.info("No Claude Code sessions on this machine: " .. T.projects_dir() .. " does not exist")
-		return
-	end
-	if #model.prompts == 0 then
-		Snacks.notify.info("No AI edits found in " .. model.root)
+	if #model.commits == 0 then
+		Snacks.notify.info("No commits or changes in " .. model.root)
 		return
 	end
 	M.select(model)

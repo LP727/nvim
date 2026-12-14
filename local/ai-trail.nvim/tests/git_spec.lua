@@ -57,3 +57,37 @@ check(
 	G.overlap(hunk(nil, { "+int new_name = 0;", "+int other_line;" }), commits[2].files["src/a.c"]),
 	0.5
 )
+
+-- Plain git history, for repositories without AI edits.
+local history = G.parse_hunks(
+	table.concat({
+		"\30cccc\31cc\31" .. T.epoch("2026-03-02T10:00:00Z") .. "\31add docs",
+		"",
+		"diff --git a/docs/new.md b/docs/new.md",
+		"new file mode 100644",
+		"--- /dev/null",
+		"+++ b/docs/new.md",
+		"@@ -0,0 +1,2 @@",
+		"+# Title",
+		"+text",
+		"diff --git a/src/a.c b/src/a.c",
+		"--- a/src/a.c",
+		"+++ b/src/a.c",
+		"@@ -4,3 +4,3 @@ int main(void)",
+		" keep();",
+		"-old();",
+		"+--- not a header",
+		" more();",
+	}, "\n"),
+	"/r"
+)
+check("one commit with two hunks", #history[1].hunks, 2)
+local created, changed = history[1].hunks[1], history[1].hunks[2]
+check("a new file is marked created", created.created, true)
+check("hunk file is absolute", changed.file, "/r/src/a.c")
+check("hunk ranges", { changed.old_start, changed.old_lines, changed.new_start, changed.new_lines }, { 4, 3, 4, 3 })
+check("hunk lines keep header-like text", changed.lines, { " keep();", "-old();", "+--- not a header", " more();" })
+check("hunk time is the commit time", changed.time, "2026-03-02T10:00:00Z")
+local diff = G.parse_hunks("diff --git a/x b/x\n--- a/x\n+++ b/x\n@@ -1 +1 @@\n-a\n+b", "/r")
+check("git diff output gives one commit without sha", { #diff, diff[1].sha, #diff[1].hunks }, { 1, nil, 1 })
+check("a range without count is one line", diff[1].hunks[1].new_lines, 1)

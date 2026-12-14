@@ -157,7 +157,7 @@ The update acn be performed by running the [Install lazygit](#install-lazigit) c
 ### AI edit trail
 `local/ai-trail.nvim` leads from the prompts of Claude Code sessions to the code they changed. It reads the session transcripts in `~/.claude/projects/`. Edits made by subagents or by Codex are not in those transcripts.
 
-`<leader>aa` opens the review. The Commits box lists the commits of HEAD that hold AI edits, with "working" for edits not committed yet. The Prompts box lists the prompts behind them. A commit holds a hunk when it was made after the edit and adds at least half of the hunk's lines.
+`<leader>aa` opens the review. The Commits box lists the commits of HEAD that hold AI edits, with "working" for edits not committed yet. The Prompts box lists the prompts behind them. A commit holds a hunk when it was made after the edit and adds at least half of the hunk's lines. In a repository the AI has not edited, or on a machine without Claude Code, the Commits box lists the plain history, Prompts stays empty, and a commit opens straight into its git diff.
 
 | Key in a box  | Does                                         |
 | ------------- | -------------------------------------------- |

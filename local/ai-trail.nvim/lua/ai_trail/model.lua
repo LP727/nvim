@@ -82,7 +82,7 @@ end
 function M.prompts_of(model, commits)
 	local cs, seen = set(commits), {}
 	for _, h in ipairs(model.hunks) do
-		if cs[model.owner[h]] then
+		if h.prompt and cs[model.owner[h]] then
 			seen[h.prompt] = true
 		end
 	end
@@ -104,10 +104,35 @@ end
 -- Counts the hunks of a prompt that the selected commits hold.
 function M.count(model, prompt, commits) return #M.hunks(model, commits, { prompt }) end
 
+-- Builds the model of plain git history, for a repository without AI edits.
+--
+-- Every commit with changes is listed, after "working" for the changes
+-- not committed yet. There are no prompts.
+function M.build_git(commits, working)
+	local list, owner, hunks = {}, {}, {}
+	local function add(c)
+		if #c.hunks == 0 then
+			return
+		end
+		list[#list + 1] = c
+		for _, h in ipairs(c.hunks) do
+			owner[h] = c
+			hunks[#hunks + 1] = h
+		end
+	end
+	add({ short = "working", subject = "not committed", uncommitted = true, hunks = working })
+	for _, c in ipairs(commits) do
+		add(c)
+	end
+	return { commits = list, prompts = {}, owner = owner, hunks_of = {}, hunks = hunks, git_only = true }
+end
+
 -- Loads the model of the repository that holds dir, or nil outside one.
 --
 -- Hunks come from the newest sessions that ran in the repository, below
 -- it, or in a folder that holds it. Hunks of other files are dropped.
+--
+-- With no AI edits found, the model holds the plain git history instead.
 function M.load(dir, opts)
 	local root = G.toplevel(dir)
 	if not root then
@@ -143,6 +168,9 @@ function M.load(dir, opts)
 		return T.place(cache[h.file] or nil, h) ~= nil
 	end
 	local model = M.build(commits, map, hunks, placeable)
+	if #model.prompts == 0 then
+		model = M.build_git(G.history(root), G.working(root))
+	end
 	model.root = root
 	return model
 end
