@@ -33,19 +33,43 @@ local model = Model.build({ c1 }, map, hunks, function() return true end)
 model.root = root
 
 R.select(model)
-local wins = vim.api.nvim_tabpage_list_wins(0)
-check(
-	"selector opens two boxes",
-	#vim.tbl_filter(function(w) return vim.api.nvim_win_get_config(w).relative ~= "" end, wins),
-	2
+local floats = vim.tbl_filter(
+	function(w) return vim.api.nvim_win_get_config(w).relative ~= "" end,
+	vim.api.nvim_tabpage_list_wins(0)
 )
-check("top box lists the commit", lines_of(vim.api.nvim_get_current_win())[1]:match("^c1 ") ~= nil, true)
+local function title(w) return vim.api.nvim_win_get_config(w).title[1][1] end
+local by = {}
+for _, w in ipairs(floats) do
+	by[title(w)] = w
+end
+check("selector opens four boxes", #floats, 4)
+floats = { by[" ai-trail "], by[" Files (1) "], by[" Commits "], by[" Prompts "] }
+check("help, files, commits and prompts boxes", #floats, 4)
+check(
+	"help box holds the instructions",
+	vim.api.nvim_buf_get_lines(vim.api.nvim_win_get_buf(floats[1]), 0, 1, false)[1],
+	" Select: Enter"
+)
+check("commits box is blue", vim.wo[floats[3]].winhighlight:find("AiTrailCommits", 1, true) ~= nil, true)
+check("prompts box is yellow", vim.wo[floats[4]].winhighlight:find("AiTrailPrompts", 1, true) ~= nil, true)
+check("cursor starts in the commits box", vim.api.nvim_get_current_win(), floats[3])
+check("files box lists the hovered commit's files", lines_of(floats[2]), { "hello.lua (2)" })
+check("top box lists the commit", lines_of(floats[3])[1]:match("^c1 ") ~= nil, true)
 
--- Enter on the commit lists its two prompts; a range of both opens the review.
+keys("<Right>")
+check("right moves to the prompts box", vim.api.nvim_get_current_win(), floats[4])
+keys("<Left>")
+check("left moves back", vim.api.nvim_get_current_win(), floats[3])
+
+-- Enter on the commit lists its two prompts; r, j, Enter takes both.
 keys("<CR>")
 local second = vim.api.nvim_get_current_win()
 check("second step lists the prompts", #lines_of(second), 2)
-keys("Vj<CR>")
+keys("rj")
+-- Headless nvim fires CursorMoved only on redraw, so it is fired here.
+vim.api.nvim_exec_autocmds("CursorMoved", { buffer = 0 })
+check("r marks a range", #vim.api.nvim_buf_get_extmarks(0, vim.api.nvim_get_namespaces().ai_trail_select, 0, -1, {}), 2)
+keys("<CR>")
 check("the range opens the review tab", R.state ~= nil, true)
 check("one file in the review", R.state.files, { file })
 check(

@@ -13,8 +13,6 @@ local M = {}
 
 local ns = vim.api.nvim_create_namespace("ai_trail_review")
 
-local HELP = " Enter one   V then Enter range   a all   Tab other box   q close "
-
 -- The open review tab, or nil.
 M.state = nil
 
@@ -54,13 +52,23 @@ local function prompt_line(model, p, commits)
 	)
 end
 
--- Opens a scratch list in a float.
-local function list_win(lines, cfg)
+local sel_ns = vim.api.nvim_create_namespace("ai_trail_select")
+
+local COLORS = { commits = "AiTrailCommits", prompts = "AiTrailPrompts", files = "AiTrailFiles" }
+
+local function define_colors()
+	vim.api.nvim_set_hl(0, "AiTrailCommits", { fg = "#7E9CD8", bold = true, default = true })
+	vim.api.nvim_set_hl(0, "AiTrailPrompts", { fg = "#E6C384", bold = true, default = true })
+	vim.api.nvim_set_hl(0, "AiTrailFiles", { fg = "#957FB8", bold = true, default = true })
+end
+
+-- Opens a scratch float. cfg.color names the border and title highlight.
+local function float(lines, cfg)
 	local buf = vim.api.nvim_create_buf(false, true)
 	vim.api.nvim_buf_set_lines(buf, 0, -1, false, lines)
 	vim.bo[buf].modifiable = false
 	vim.bo[buf].bufhidden = "wipe"
-	local win = vim.api.nvim_open_win(buf, cfg.enter, {
+	local win = vim.api.nvim_open_win(buf, cfg.enter or false, {
 		relative = "editor",
 		row = cfg.row,
 		col = cfg.col,
@@ -69,26 +77,184 @@ local function list_win(lines, cfg)
 		border = "rounded",
 		style = "minimal",
 		title = cfg.title,
-		footer = cfg.footer,
-		footer_pos = cfg.footer and "center" or nil,
+		focusable = cfg.focusable ~= false,
 	})
-	vim.wo[win].cursorline = true
+	if cfg.color then
+		vim.wo[win].winhighlight = ("FloatBorder:%s,FloatTitle:%s"):format(cfg.color, cfg.color)
+	end
 	vim.wo[win].wrap = false
 	return buf, win
 end
 
--- Maps the selection keys of a list. pick gets the chosen items.
-local function selection_keys(buf, items, pick, close)
-	local function opts(desc) return { buffer = buf, nowait = true, desc = desc } end
-	vim.keymap.set("n", "<CR>", function() pick({ items[vim.fn.line(".")] }) end, opts("Select this one"))
-	vim.keymap.set("x", "<CR>", function()
-		local a, b = vim.fn.line("v"), vim.fn.line(".")
-		vim.cmd("normal! \27")
-		pick(vim.list_slice(items, math.min(a, b), math.max(a, b)))
-	end, opts("Select the range"))
-	vim.keymap.set("n", "a", function() pick(items) end, opts("Select all"))
-	vim.keymap.set("n", "q", close, opts("Close"))
-	vim.keymap.set("n", "<Esc>", close, opts("Close"))
+local function set_lines(buf, lines)
+	vim.bo[buf].modifiable = true
+	vim.api.nvim_buf_set_lines(buf, 0, -1, false, lines)
+	vim.bo[buf].modifiable = false
+end
+
+-- Lists the files of hunks with their hunk count, sorted by path.
+local function file_lines(hunks, root)
+	local count, files = {}, {}
+	for _, h in ipairs(hunks) do
+		if not count[h.file] then
+			count[h.file] = 0
+			files[#files + 1] = h.file
+		end
+		count[h.file] = count[h.file] + 1
+	end
+	table.sort(files, function(a, b) return rel(a, root) < rel(b, root) end)
+	return vim.tbl_map(function(f) return ("%s (%d)"):format(rel(f, root), count[f]) end, files)
+end
+
+-- Opens list boxes under a help box, with a files box on their right.
+--
+-- Each box is { kind, title, items, lines, hunks = fn(items), pick = fn(items) }.
+-- Enter picks the item under the cursor, or the range started with r.
+-- a picks every item. Left and right move between boxes.
+-- opts.help is the help text and opts.back reopens the previous step.
+local function chooser(boxes, opts)
+	define_colors()
+	local width = math.min(160, vim.o.columns - 4)
+	local left_w = math.floor(width * 0.6)
+	local right_w = width - left_w - 2
+	local help_h = #opts.help
+	local avail = vim.o.lines - 6 - (help_h + 2) - 2 * #boxes
+	local heights, used = {}, 0
+	for i, b in ipairs(boxes) do
+		local share = i == #boxes and (avail - used) or math.floor(avail / #boxes)
+		heights[i] = math.max(math.min(#b.lines, share), 1)
+		used = used + heights[i]
+	end
+	local list_span = used + 2 * (#boxes - 1)
+	local row = math.max(math.floor((vim.o.lines - (help_h + 2) - (list_span + 2)) / 2) - 1, 0)
+	local col = math.floor((vim.o.columns - width) / 2)
+
+	local wins = {}
+	local _, help_win = float(opts.help, {
+		row = row,
+		col = col,
+		width = width,
+		height = help_h,
+		title = " ai-trail ",
+		focusable = false,
+	})
+	wins[#wins + 1] = help_win
+
+	local list_row = row + help_h + 2
+	local files_buf, files_win = float({}, {
+		row = list_row,
+		col = col + left_w + 2,
+		width = right_w,
+		height = list_span,
+		title = " Files ",
+		color = COLORS.files,
+		focusable = false,
+	})
+	wins[#wins + 1] = files_win
+
+	local box_wins = {}
+	for i, b in ipairs(boxes) do
+		local buf, win = float(#b.lines > 0 and b.lines or { "(none)" }, {
+			enter = i == 1,
+			row = list_row,
+			col = col,
+			width = left_w,
+			height = heights[i],
+			title = " " .. b.title .. " ",
+			color = COLORS[b.kind],
+		})
+		vim.wo[win].cursorline = true
+		b.buf, b.win = buf, win
+		box_wins[i] = win
+		wins[#wins + 1] = win
+		list_row = list_row + heights[i] + 2
+	end
+
+	local closing = false
+	local function close()
+		closing = true
+		for _, w in ipairs(wins) do
+			if vim.api.nvim_win_is_valid(w) then
+				vim.api.nvim_win_close(w, true)
+			end
+		end
+	end
+
+	for i, b in ipairs(boxes) do
+		local start -- line where r started a range, or nil
+		local function chosen()
+			local cur = vim.fn.line(".")
+			if not start then
+				return { b.items[cur] }
+			end
+			return vim.list_slice(b.items, math.min(start, cur), math.max(start, cur))
+		end
+		local function update()
+			if closing or not vim.api.nvim_buf_is_valid(files_buf) then
+				return
+			end
+			vim.api.nvim_buf_clear_namespace(b.buf, sel_ns, 0, -1)
+			if #b.items == 0 then
+				set_lines(files_buf, {})
+				return
+			end
+			local cur = vim.fn.line(".")
+			if start then
+				for l = math.min(start, cur), math.max(start, cur) do
+					vim.api.nvim_buf_set_extmark(b.buf, sel_ns, l - 1, 0, { line_hl_group = "Visual" })
+				end
+			end
+			local lines = file_lines(b.hunks(chosen()), opts.root)
+			set_lines(files_buf, lines)
+			vim.api.nvim_win_set_config(files_win, { title = (" Files (%d) "):format(#lines) })
+		end
+		local function pick(items)
+			if #b.items == 0 then
+				return
+			end
+			close()
+			b.pick(items)
+		end
+		local function map(lhs, fn) vim.keymap.set("n", lhs, fn, { buffer = b.buf, nowait = true }) end
+		map("<CR>", function() pick(chosen()) end)
+		vim.keymap.set("x", "<CR>", function()
+			local a, z = vim.fn.line("v"), vim.fn.line(".")
+			vim.cmd("normal! \27")
+			pick(vim.list_slice(b.items, math.min(a, z), math.max(a, z)))
+		end, { buffer = b.buf, nowait = true })
+		map("r", function()
+			start = not start and vim.fn.line(".") or nil
+			update()
+		end)
+		map("a", function() pick(b.items) end)
+		map("q", close)
+		map("<Esc>", close)
+		if #boxes > 1 then
+			local other = box_wins[i % #boxes + 1]
+			map("<Left>", function() vim.api.nvim_set_current_win(other) end)
+			map("<Right>", function() vim.api.nvim_set_current_win(other) end)
+		end
+		if opts.back then
+			map("<BS>", function()
+				close()
+				opts.back()
+			end)
+		end
+		vim.api.nvim_create_autocmd({ "CursorMoved", "BufEnter" }, { buffer = b.buf, callback = update })
+
+		-- Leaving the boxes, for example with a mouse click, closes them.
+		vim.api.nvim_create_autocmd("WinLeave", {
+			buffer = b.buf,
+			callback = function()
+				vim.schedule(function()
+					if not closing and not vim.list_contains(box_wins, vim.api.nvim_get_current_win()) then
+						close()
+					end
+				end)
+			end,
+		})
+	end
+	vim.api.nvim_exec_autocmds("CursorMoved", { buffer = boxes[1].buf })
 end
 
 local function label_of(list, one)
@@ -116,107 +282,53 @@ local function second(model, side, chosen)
 		return finish(others)
 	end
 
-	local lines = vim.tbl_map(
-		function(x) return side == "commits" and prompt_line(model, x, chosen) or commit_line(model, x) end,
-		others
-	)
-	local width = math.min(140, vim.o.columns - 6)
-	local height = math.min(#lines, vim.o.lines - 8)
-	local title = side == "commits" and " Prompts in the selected commits " or " Commits of the selected prompts "
-	local buf, win = list_win(lines, {
-		enter = true,
-		row = math.floor((vim.o.lines - height) / 2) - 1,
-		col = math.floor((vim.o.columns - width) / 2),
-		width = width,
-		height = height,
-		title = title,
-		footer = " Enter one   V then Enter range   a all   <BS> back   q close ",
+	local kind = side == "commits" and "prompts" or "commits"
+	chooser({
+		{
+			kind = kind,
+			title = kind == "prompts" and "Prompts" or "Commits",
+			items = others,
+			lines = vim.tbl_map(
+				function(x) return kind == "prompts" and prompt_line(model, x, chosen) or commit_line(model, x) end,
+				others
+			),
+			hunks = function(items)
+				if kind == "prompts" then
+					return Model.hunks(model, chosen, items)
+				end
+				return Model.hunks(model, items, chosen)
+			end,
+			pick = finish,
+		},
+	}, {
+		help = { " Select: Enter", " r: range selection", " a: all", " Backspace: back", " q: quit" },
+		root = model.root,
+		back = function() M.select(model) end,
 	})
-	local function close()
-		if vim.api.nvim_win_is_valid(win) then
-			vim.api.nvim_win_close(win, true)
-		end
-	end
-	selection_keys(buf, others, function(picked)
-		close()
-		finish(picked)
-	end, close)
-	vim.keymap.set("n", "<BS>", function()
-		close()
-		M.select(model)
-	end, { buffer = buf, nowait = true, desc = "Back" })
 end
 
 -- Opens the selector: commits in the top box, prompts in the bottom one.
 function M.select(model)
-	local width = math.min(140, vim.o.columns - 6)
-	local avail = vim.o.lines - 8
-	local top_h = math.max(math.min(#model.commits, math.floor(avail / 2)), 1)
-	local bot_h = math.max(math.min(#model.prompts, avail - top_h - 2), 1)
-	local row = math.floor((vim.o.lines - top_h - bot_h - 4) / 2)
-	local col = math.floor((vim.o.columns - width) / 2)
-
-	local commit_lines = vim.tbl_map(function(c) return commit_line(model, c) end, model.commits)
-	local prompt_lines = vim.tbl_map(function(p) return prompt_line(model, p, nil) end, model.prompts)
-
-	local top_buf, top_win = list_win(#commit_lines > 0 and commit_lines or { "No commit holds AI edits" }, {
-		enter = #model.commits > 0,
-		row = row,
-		col = col,
-		width = width,
-		height = top_h,
-		title = " Commits ",
-	})
-	local bot_buf, bot_win = list_win(prompt_lines, {
-		enter = #model.commits == 0,
-		row = row + top_h + 2,
-		col = col,
-		width = width,
-		height = bot_h,
-		title = " Prompts ",
-		footer = HELP,
-	})
-
-	local function close()
-		for _, w in ipairs({ top_win, bot_win }) do
-			if vim.api.nvim_win_is_valid(w) then
-				vim.api.nvim_win_close(w, true)
-			end
-		end
-	end
-	selection_keys(top_buf, model.commits, function(picked)
-		close()
-		second(model, "commits", picked)
-	end, close)
-	selection_keys(bot_buf, model.prompts, function(picked)
-		close()
-		second(model, "prompts", picked)
-	end, close)
-	vim.keymap.set("n", "<Tab>", function() vim.api.nvim_set_current_win(bot_win) end, { buffer = top_buf })
-	vim.keymap.set("n", "<Tab>", function() vim.api.nvim_set_current_win(top_win) end, { buffer = bot_buf })
-
-	-- Leaving both boxes, for example with a mouse click, closes them.
-	vim.api.nvim_create_autocmd("WinLeave", {
-		buffer = top_buf,
-		callback = function()
-			vim.schedule(function()
-				local cur = vim.api.nvim_get_current_win()
-				if cur ~= top_win and cur ~= bot_win then
-					close()
-				end
-			end)
-		end,
-	})
-	vim.api.nvim_create_autocmd("WinLeave", {
-		buffer = bot_buf,
-		callback = function()
-			vim.schedule(function()
-				local cur = vim.api.nvim_get_current_win()
-				if cur ~= top_win and cur ~= bot_win then
-					close()
-				end
-			end)
-		end,
+	chooser({
+		{
+			kind = "commits",
+			title = "Commits",
+			items = model.commits,
+			lines = vim.tbl_map(function(c) return commit_line(model, c) end, model.commits),
+			hunks = function(items) return Model.hunks(model, items, nil) end,
+			pick = function(items) second(model, "commits", items) end,
+		},
+		{
+			kind = "prompts",
+			title = "Prompts",
+			items = model.prompts,
+			lines = vim.tbl_map(function(p) return prompt_line(model, p, nil) end, model.prompts),
+			hunks = function(items) return Model.hunks(model, nil, items) end,
+			pick = function(items) second(model, "prompts", items) end,
+		},
+	}, {
+		help = { " Select: Enter", " r: range selection", " a: all", " left, right: next box", " q: quit" },
+		root = model.root,
 	})
 end
 

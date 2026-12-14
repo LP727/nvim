@@ -157,15 +157,18 @@ The update acn be performed by running the [Install lazygit](#install-lazigit) c
 ### AI edit trail
 `local/ai-trail.nvim` leads from the prompts of Claude Code sessions to the code they changed. It reads the session transcripts in `~/.claude/projects/`. Edits made by subagents or by Codex are not in those transcripts.
 
-`<leader>aa` opens the review. The top box lists the commits of HEAD that hold AI edits, with "working" for edits not committed yet. The bottom box lists the prompts behind them. A commit holds a hunk when it was made after the edit and adds at least half of the hunk's lines.
+`<leader>aa` opens the review. The Commits box lists the commits of HEAD that hold AI edits, with "working" for edits not committed yet. The Prompts box lists the prompts behind them. A commit holds a hunk when it was made after the edit and adds at least half of the hunk's lines.
 
-| Key in a box     | Does                                    |
-| ---------------- | --------------------------------------- |
-| `Enter`          | selects the item under the cursor       |
-| `V`, then Enter  | selects a range                         |
-| `a`              | selects every item                      |
-| `Tab`            | moves to the other box                  |
-| `<BS>`           | goes back from the second step          |
+| Key in a box  | Does                                         |
+| ------------- | -------------------------------------------- |
+| `Enter`       | selects the item, or the range               |
+| `r`           | starts a range; move, then Enter selects it  |
+| `a`           | selects every item                           |
+| left, right   | moves between Commits and Prompts            |
+| `Backspace`   | goes back from the second step               |
+| `q`           | quits                                        |
+
+The box on the right lists the files of the item under the cursor.
 
 Picking commits lists their prompts, and picking prompts lists their commits. When only one matches, the review opens at once. The review tab lists the files on the left and opens them on the right, with the AI hunks marked.
 
