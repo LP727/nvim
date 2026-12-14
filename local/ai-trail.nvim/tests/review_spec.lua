@@ -186,4 +186,14 @@ check(
 )
 check("the Claude hint sits on the run under the cursor", vim.api.nvim_buf_get_extmarks(0, hint_ns, 0, -1, {})[1][2], 2)
 R.close()
+
+-- A range skips the second step and takes every item of the other side.
+local ca = { short = "ca", subject = "first", time = 0, hunks = { hunks[1] } }
+local cb = { short = "cb", subject = "second", time = 1, hunks = { hunks[2] } }
+local two = Model.build({ cb, ca }, { [hunks[1]] = ca, [hunks[2]] = cb }, hunks, function() return true end)
+two.root = root
+R.select(two)
+keys("rj<CR>")
+check("a range of commits opens the review at once", R.state ~= nil and #R.state.hunks, 2)
+R.close()
 vim.fn.delete(root, "rf")

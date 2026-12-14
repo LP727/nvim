@@ -308,7 +308,9 @@ end
 
 -- Opens the second step: the items of the other side for a selection.
 --
--- With one item on the other side, the review opens at once.
+-- Only a single commit or a single prompt gets the second step. A range,
+-- or one item on the other side, opens the review at once with every item
+-- of the other side.
 local function second(model, side, chosen)
 	local others = side == "commits" and Model.prompts_of(model, chosen) or Model.commits_of(model, chosen)
 	local function finish(picked)
@@ -320,13 +322,12 @@ local function second(model, side, chosen)
 		)
 		M.review(model, Model.hunks(model, commits, prompts), label)
 	end
-	if #others == 1 then
-		return finish(others)
-	end
-
 	-- Plain git history has no prompts: the commits go straight to review.
 	if #others == 0 and side == "commits" then
 		return M.review(model, Model.hunks(model, chosen, nil), label_of(chosen, function(c) return c.short end))
+	end
+	if #chosen > 1 or #others == 1 then
+		return finish(others)
 	end
 
 	local kind = side == "commits" and "prompts" or "commits"
