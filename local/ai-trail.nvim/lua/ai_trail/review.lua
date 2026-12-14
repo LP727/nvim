@@ -9,6 +9,7 @@ local Model = require("ai_trail.model")
 local K = require("ai_trail.marks")
 local Claude = require("ai_trail.claude")
 local Tree = require("ai_trail.tree")
+local Keys = require("ai_trail.keys")
 
 local M = {}
 
@@ -112,7 +113,8 @@ end
 -- Each box is { kind, title, items, lines, hunks = fn(items), pick = fn(items) }.
 -- Enter picks the item under the cursor, or the range started with r.
 -- a picks every item. Left and right move between boxes.
--- opts.help is the help text and opts.back reopens the previous step.
+-- opts.help holds { key, description } pairs and opts.back reopens the
+-- previous step.
 local function chooser(boxes, opts)
 	define_colors()
 	local width = math.min(160, vim.o.columns - 4)
@@ -131,14 +133,17 @@ local function chooser(boxes, opts)
 	local col = math.floor((vim.o.columns - width) / 2)
 
 	local wins = {}
-	local _, help_win = float(opts.help, {
+	Keys.define_colors()
+	local help_buf, help_win = float({}, {
 		row = row,
 		col = col,
 		width = width,
 		height = help_h,
-		title = " ai-trail ",
+		title = " Keybindings ",
+		color = COLORS.prompts,
 		focusable = false,
 	})
+	Keys.fill(help_buf, opts.help)
 	wins[#wins + 1] = help_win
 
 	local list_row = row + help_h + 2
@@ -302,7 +307,13 @@ local function second(model, side, chosen)
 			pick = finish,
 		},
 	}, {
-		help = { " Select: Enter", " r: range selection", " a: all", " Backspace: back", " q: quit" },
+		help = {
+			{ "Enter", "select" },
+			{ "r", "range selection" },
+			{ "a", "all" },
+			{ "Backspace", "back" },
+			{ "q", "quit" },
+		},
 		root = model.root,
 		back = function() M.select(model) end,
 	})
@@ -328,7 +339,13 @@ function M.select(model)
 			pick = function(items) second(model, "prompts", items) end,
 		},
 	}, {
-		help = { " Select: Enter", " r: range selection", " a: all", " left, right: next box", " q: quit" },
+		help = {
+			{ "Enter", "select" },
+			{ "r", "range selection" },
+			{ "a", "all" },
+			{ "left, right", "next box" },
+			{ "q", "quit" },
+		},
 		root = model.root,
 	})
 end
@@ -352,12 +369,34 @@ end
 local tree_ns = vim.api.nvim_create_namespace("ai_trail_tree")
 
 local KEYS = {
-	" ]f [f: prev,next file",
-	" ]e [e: prev,next hunk",
-	" c: send to Claude",
-	" o: hunk overlay toggle",
-	" q: close",
+	{ "]f [f", "prev,next file" },
+	{ "]e [e", "prev,next hunk" },
+	{ "c", "send to Claude" },
+	{ "o", "hunk overlay toggle" },
+	{ "q", "close" },
 }
+
+-- Places the Keybindings box over the strip above the editor.
+--
+-- The strip is an empty window that keeps the box off the file. The box
+-- is a float on top of it, as only floats have a border.
+local function place_keys()
+	local s = M.state
+	if not s or not vim.api.nvim_win_is_valid(s.strip) or not vim.api.nvim_win_is_valid(s.keys_win) then
+		return
+	end
+	local width = math.max(vim.api.nvim_win_get_width(s.strip) - 2, 10)
+	local height = Keys.fill(s.keys_buf, KEYS, width)
+	vim.api.nvim_win_set_height(s.strip, height + 2)
+	vim.api.nvim_win_set_config(s.keys_win, {
+		relative = "win",
+		win = s.strip,
+		row = 0,
+		col = 0,
+		width = width,
+		height = height,
+	})
+end
 
 -- Returns the text of the editor's header: the file and its rank.
 function M.winbar()
@@ -571,10 +610,30 @@ function M.review(model, hunks, label)
 	local tree_buf, tree_win = scratch({})
 	vim.wo[tree_win].cursorline = true
 	vim.wo[tree_win].winbar = "%#Title# " .. label:gsub("%%", "%%%%") .. " %*"
-	vim.cmd(("aboveleft %dnew"):format(#KEYS))
-	local keys_buf, keys_win = scratch(KEYS)
-	vim.wo[keys_win].winfixheight = true
-	vim.wo[keys_win].winbar = "%#Title# ai-trail %*"
+
+	vim.api.nvim_set_current_win(editor)
+	vim.cmd("aboveleft 3new")
+	local _, strip = scratch({})
+	vim.wo[strip].winfixheight = true
+	vim.wo[strip].winfixwidth = false
+	vim.wo[strip].winbar = ""
+	define_colors()
+	Keys.define_colors()
+	local keys_buf = vim.api.nvim_create_buf(false, true)
+	vim.bo[keys_buf].bufhidden = "wipe"
+	local keys_win = vim.api.nvim_open_win(keys_buf, false, {
+		relative = "win",
+		win = strip,
+		row = 0,
+		col = 0,
+		width = 10,
+		height = 1,
+		border = "rounded",
+		style = "minimal",
+		title = " Keybindings ",
+		focusable = false,
+	})
+	vim.wo[keys_win].winhighlight = "FloatBorder:AiTrailPrompts,FloatTitle:AiTrailPrompts"
 	vim.api.nvim_set_current_win(tree_win)
 
 	M.state = {
@@ -590,7 +649,11 @@ function M.review(model, hunks, label)
 		root = model.root,
 		idx = 1,
 		mapped = {},
+		strip = strip,
+		keys_win = keys_win,
+		keys_buf = keys_buf,
 	}
+	place_keys()
 	vim.wo[editor].winbar = "%{%v:lua.require'ai_trail.review'.winbar()%}"
 	draw_tree()
 
@@ -600,7 +663,6 @@ function M.review(model, hunks, label)
 	tmap("]f", function() M.show(M.state.idx % #M.state.files + 1) end)
 	tmap("[f", function() M.show((M.state.idx - 2) % #M.state.files + 1) end)
 	tmap("q", M.close)
-	tmap("q", M.close, keys_buf)
 
 	local group = vim.api.nvim_create_augroup("ai_trail_review", { clear = true })
 	vim.api.nvim_create_autocmd("CursorMoved", {
@@ -608,6 +670,17 @@ function M.review(model, hunks, label)
 		callback = function(ev)
 			if M.state and vim.api.nvim_get_current_win() == M.state.editor then
 				hint(ev.buf)
+			end
+		end,
+	})
+	vim.api.nvim_create_autocmd({ "WinResized", "VimResized" }, { group = group, callback = place_keys })
+
+	-- The strip only holds space for the box: the cursor goes back to the file.
+	vim.api.nvim_create_autocmd("WinEnter", {
+		group = group,
+		callback = function()
+			if M.state and vim.api.nvim_get_current_win() == M.state.strip then
+				vim.api.nvim_set_current_win(M.state.editor)
 			end
 		end,
 	})

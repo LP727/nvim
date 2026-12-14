@@ -43,12 +43,12 @@ for _, w in ipairs(floats) do
 	by[title(w)] = w
 end
 check("selector opens four boxes", #floats, 4)
-floats = { by[" ai-trail "], by[" Files (1) "], by[" Commits "], by[" Prompts "] }
+floats = { by[" Keybindings "], by[" Files (1) "], by[" Commits "], by[" Prompts "] }
 check("help, files, commits and prompts boxes", #floats, 4)
 check(
 	"help box holds the instructions",
 	vim.api.nvim_buf_get_lines(vim.api.nvim_win_get_buf(floats[1]), 0, 1, false)[1],
-	" Select: Enter"
+	" Enter: select"
 )
 check("commits box is blue", vim.wo[floats[3]].winhighlight:find("AiTrailCommits", 1, true) ~= nil, true)
 check("prompts box is yellow", vim.wo[floats[4]].winhighlight:find("AiTrailPrompts", 1, true) ~= nil, true)
@@ -83,14 +83,17 @@ check("marks are on", K.enabled and K.overlay, true)
 local tree_win = R.state.tree_win
 check("the tree lists the file with its counts", lines_of(tree_win), { "  hello.lua  +4 -1" })
 check("a click opens a file", vim.fn.maparg("<LeftRelease>", "n", false, true).buffer, nil)
-local keys_win = vim.api.nvim_win_call(tree_win, function() return vim.fn.win_getid(vim.fn.winnr("k")) end)
-check("the keys sit above the tree", lines_of(keys_win), {
-	" ]f [f: prev,next file",
-	" ]e [e: prev,next hunk",
-	" c: send to Claude",
-	" o: hunk overlay toggle",
-	" q: close",
-})
+local keys_win = R.state.keys_win
+check("a Keybindings box sits above the file", vim.api.nvim_win_get_config(keys_win).title[1][1], " Keybindings ")
+check("the box is yellow", vim.wo[keys_win].winhighlight:find("AiTrailPrompts", 1, true) ~= nil, true)
+check("the box rests on the strip above the editor", vim.api.nvim_win_get_config(keys_win).win, R.state.strip)
+check(
+	"the box holds every key, quit included",
+	table.concat(lines_of(keys_win), " "):find("q: close", 1, true) ~= nil,
+	true
+)
+local key_ns = vim.api.nvim_get_namespaces().ai_trail_keys
+check("the five keys are colored", #vim.api.nvim_buf_get_extmarks(R.state.keys_buf, key_ns, 0, -1, {}), 5)
 vim.api.nvim_set_current_win(tree_win)
 check("the tree maps a click", vim.fn.maparg("<LeftRelease>", "n", false, true).buffer, 1)
 vim.api.nvim_set_current_win(R.state.editor)

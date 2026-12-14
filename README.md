@@ -170,7 +170,7 @@ The update acn be performed by running the [Install lazygit](#install-lazigit) c
 
 The box on the right lists the files of the item under the cursor.
 
-Picking commits lists their prompts, and picking prompts lists their commits. When only one matches, the review opens at once. The review tab shows the keys and a file tree on the left, with the lines each file gained and lost, and opens the files on the right with the AI hunks marked.
+Picking commits lists their prompts, and picking prompts lists their commits. When only one matches, the review opens at once. The review tab shows a file tree on the left, with the lines each file gained and lost. The right side opens one file at a time with the AI hunks marked, under a box listing the keys.
 
 | Key in the review | Does                     |
 | ----------------- | ------------------------ |
