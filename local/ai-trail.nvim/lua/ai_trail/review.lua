@@ -56,11 +56,22 @@ end
 
 local sel_ns = vim.api.nvim_create_namespace("ai_trail_select")
 
-local COLORS = { commits = "AiTrailCommits", prompts = "AiTrailPrompts", files = "AiTrailFiles" }
+local COLORS = { commits = "AiTrailCommits", prompts = "AiTrailPrompts", files = "AiTrailFiles", keys = "AiTrailKeys" }
+
+local BANNER = {
+	" █████╗ ██╗      ████████╗██████╗  █████╗ ██╗██╗",
+	"██╔══██╗██║      ╚══██╔══╝██╔══██╗██╔══██╗██║██║",
+	"███████║██║█████╗   ██║   ██████╔╝███████║██║██║",
+	"██╔══██║██║╚════╝   ██║   ██╔══██╗██╔══██║██║██║",
+	"██║  ██║██║         ██║   ██║  ██║██║  ██║██║███████╗",
+	"╚═╝  ╚═╝╚═╝         ╚═╝   ╚═╝  ╚═╝╚═╝  ╚═╝╚═╝╚══════╝",
+}
 
 local function define_colors()
 	vim.api.nvim_set_hl(0, "AiTrailCommits", { fg = "#7E9CD8", bold = true, default = true })
-	vim.api.nvim_set_hl(0, "AiTrailPrompts", { fg = "#E6C384", bold = true, default = true })
+	vim.api.nvim_set_hl(0, "AiTrailPrompts", { fg = "#FFA066", bold = true, default = true })
+	vim.api.nvim_set_hl(0, "AiTrailKeys", { fg = "#E6C384", bold = true, default = true })
+	vim.api.nvim_set_hl(0, "AiTrailBanner", { link = "Title", default = true })
 	vim.api.nvim_set_hl(0, "AiTrailFiles", { fg = "#957FB8", bold = true, default = true })
 end
 
@@ -76,7 +87,7 @@ local function float(lines, cfg)
 		col = cfg.col,
 		width = cfg.width,
 		height = cfg.height,
-		border = "rounded",
+		border = cfg.border or "rounded",
 		style = "minimal",
 		title = cfg.title,
 		focusable = cfg.focusable ~= false,
@@ -122,7 +133,14 @@ local function chooser(boxes, opts)
 	local right_w = width - left_w - 2
 	local INTRO = "Keybinds to navigate this menu:"
 	local help_h = #Keys.render(opts.help, width - 2, INTRO)
-	local avail = vim.o.lines - 6 - (help_h + 2) - 2 * #boxes
+
+	-- The banner and the line under it are left out when the lists would
+	-- get fewer than three lines each.
+	local banner_h = opts.banner and #BANNER + 1 or 0
+	if vim.o.lines - 6 - banner_h - (help_h + 2) - 2 * #boxes < 3 * #boxes then
+		banner_h = 0
+	end
+	local avail = vim.o.lines - 6 - banner_h - (help_h + 2) - 2 * #boxes
 	local heights, used = {}, 0
 	for i, b in ipairs(boxes) do
 		local share = i == #boxes and (avail - used) or math.floor(avail / #boxes)
@@ -130,10 +148,24 @@ local function chooser(boxes, opts)
 		used = used + heights[i]
 	end
 	local list_span = used + 2 * (#boxes - 1)
-	local row = math.max(math.floor((vim.o.lines - (help_h + 2) - (list_span + 2)) / 2) - 1, 0)
+	local row = math.max(math.floor((vim.o.lines - banner_h - (help_h + 2) - (list_span + 2)) / 2) - 1, 0)
 	local col = math.floor((vim.o.columns - width) / 2)
 
 	local wins = {}
+	if banner_h > 0 then
+		local banner_w = vim.fn.strdisplaywidth(BANNER[5])
+		local _, banner_win = float(BANNER, {
+			row = row,
+			col = col + math.floor((width - banner_w) / 2),
+			width = banner_w,
+			height = #BANNER,
+			focusable = false,
+			border = "none",
+		})
+		vim.wo[banner_win].winhighlight = "Normal:AiTrailBanner,NormalFloat:AiTrailBanner"
+		wins[#wins + 1] = banner_win
+		row = row + banner_h
+	end
 	Keys.define_colors()
 	local help_buf, help_win = float({}, {
 		row = row,
@@ -141,7 +173,7 @@ local function chooser(boxes, opts)
 		width = width,
 		height = help_h,
 		title = " Keybindings ",
-		color = COLORS.prompts,
+		color = COLORS.keys,
 		focusable = false,
 	})
 	Keys.fill(help_buf, opts.help, width - 2, INTRO)
@@ -348,6 +380,7 @@ function M.select(model)
 			{ "q", "quit" },
 		},
 		root = model.root,
+		banner = true,
 	})
 end
 
@@ -634,7 +667,7 @@ function M.review(model, hunks, label)
 		title = " Keybindings ",
 		focusable = false,
 	})
-	vim.wo[keys_win].winhighlight = "FloatBorder:AiTrailPrompts,FloatTitle:AiTrailPrompts"
+	vim.wo[keys_win].winhighlight = "FloatBorder:AiTrailKeys,FloatTitle:AiTrailKeys"
 	vim.api.nvim_set_current_win(tree_win)
 
 	M.state = {

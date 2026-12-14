@@ -186,7 +186,7 @@ Clicking a file in the tree opens it, and clicking a folder folds it.
 
 The older pickers stay: `<leader>ap` prompts of the newest session, `<leader>ae` its edits, `<leader>ac` commits, `<leader>as` and `<leader>aS` sessions.
 
-Tests: `cd local/ai-trail.nvim && nvim -l tests/run.lua`
+Tests: `cd local/ai-trail.nvim && nvim --headless --clean -c "luafile tests/run.lua"`
 
 ### First Launch
 - Run ":Lazy restore" to restore the lazy-lock.json inside Neovim.
