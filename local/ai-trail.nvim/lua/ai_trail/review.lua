@@ -455,9 +455,11 @@ local function hint(buf)
 	if not K.enabled then
 		return
 	end
-	local p = K.hunk_at(buf, vim.fn.line("."))
+	local row = vim.fn.line(".")
+	local p = K.hunk_at(buf, row)
 	if p then
-		vim.api.nvim_buf_set_extmark(buf, ns, p.start - 1, 0, {
+		local block = K.block_at(buf, row)
+		vim.api.nvim_buf_set_extmark(buf, ns, (block and block.start or p.start) - 1, 0, {
 			virt_text = { { " c: send to Claude ", "DiagnosticVirtualTextHint" } },
 			virt_text_pos = "eol",
 		})
@@ -524,11 +526,36 @@ local function map_review_keys(buf)
 	local function map(lhs, fn, desc) vim.keymap.set("n", lhs, fn, { buffer = buf, desc = desc, nowait = true }) end
 	map("]f", function() M.show(s.idx % #s.files + 1) end, "Next file")
 	map("[f", function() M.show((s.idx - 2) % #s.files + 1) end, "Previous file")
-	map("]e", function() K.jump(true) end, "Next AI hunk")
-	map("[e", function() K.jump(false) end, "Previous AI hunk")
+	map("]e", function() M.next_hunk(true) end, "Next AI hunk")
+	map("[e", function() M.next_hunk(false) end, "Previous AI hunk")
 	map("o", toggle_marks, "Toggle the hunk overlay")
 	map("c", to_claude, "Send this hunk to Claude")
 	map("q", M.close, "Close the review")
+end
+
+-- Moves to the next or previous hunk, across files.
+--
+-- Past the last hunk of a file, the next file with hunks opens at its
+-- first one. Before the first hunk, the previous file opens at its last.
+function M.next_hunk(forward)
+	local s = M.state
+	if K.jump(forward, false) then
+		return
+	end
+	local step = forward and 1 or -1
+	for n = 1, #s.files do
+		local i = (s.idx - 1 + step * n) % #s.files + 1
+		M.show(i)
+		local starts = vim.b.ai_trail_starts
+		if starts and #starts > 0 then
+			if not forward then
+				vim.api.nvim_win_set_cursor(0, { starts[#starts], 0 })
+				vim.cmd("normal! zz")
+				hint(vim.api.nvim_get_current_buf())
+			end
+			return
+		end
+	end
 end
 
 -- Shows file i of the review in the editor window.

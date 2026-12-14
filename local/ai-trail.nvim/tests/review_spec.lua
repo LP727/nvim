@@ -155,4 +155,35 @@ check("the commit line has no prompt count", lines_of(boxes[" Commits "])[1]:fin
 keys("<CR>")
 check("a commit opens the review at once", R.state ~= nil and #R.state.hunks, 1)
 R.close()
+
+-- ]e stops at each run of marked lines, then moves on to the next file.
+local function two_runs(name)
+	local path = root .. "/" .. name
+	vim.fn.writefile({ "alpha line", "keep", "beta line" }, path)
+	return {
+		file = path,
+		old_start = 0,
+		old_lines = 0,
+		new_start = 1,
+		new_lines = 3,
+		lines = { "+alpha line", " keep", "+beta line" },
+	}
+end
+local ha, hb = two_runs("a.txt"), two_runs("b.txt")
+local nav = Model.build_git({ { short = "n1", subject = "nav", time = 0, hunks = { ha, hb } } }, {})
+nav.root = root
+R.review(nav, nav.hunks, "nav")
+check("first file opens on its first run", { vim.fn.expand("%:t"), vim.fn.line(".") }, { "a.txt", 1 })
+keys("]e")
+check("]e stops at the second run of one edit", { vim.fn.expand("%:t"), vim.fn.line(".") }, { "a.txt", 3 })
+keys("]e")
+check("]e past the last run opens the next file", { vim.fn.expand("%:t"), vim.fn.line(".") }, { "b.txt", 1 })
+keys("[e")
+check(
+	"[e before the first run opens the previous file at its last",
+	{ vim.fn.expand("%:t"), vim.fn.line(".") },
+	{ "a.txt", 3 }
+)
+check("the Claude hint sits on the run under the cursor", vim.api.nvim_buf_get_extmarks(0, hint_ns, 0, -1, {})[1][2], 2)
+R.close()
 vim.fn.delete(root, "rf")

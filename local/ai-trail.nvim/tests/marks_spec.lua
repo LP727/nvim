@@ -43,3 +43,8 @@ K.toggle()
 K.set_scope("other", {})
 check("a scope without this file clears it", marks(), {})
 vim.fn.delete(file)
+
+-- Runs of marked lines.
+check("adjacent lines form one run", K.group({ 5, 3, 4, 9 }), { { start = 3, finish = 5 }, { start = 9, finish = 9 } })
+check("repeated lines count once", K.group({ 2, 2 }), { { start = 2, finish = 2 } })
+check("no lines, no runs", K.group({}), {})

@@ -34,6 +34,37 @@ end
 -- Hunks placed in each buffer: { start, finish, hunk }, by start line.
 M.placed = {}
 
+-- Runs of marked lines in each buffer: { start, finish }, by start line.
+M.blocks = {}
+
+-- Groups marked lines into runs of adjacent lines.
+--
+-- One AI edit can leave several runs, where later edits changed the lines
+-- between them. Each run is a stop for hunk navigation.
+function M.group(rows)
+	local sorted = vim.list_slice(rows)
+	table.sort(sorted)
+	local blocks = {}
+	for _, r in ipairs(sorted) do
+		local last = blocks[#blocks]
+		if last and r <= last.finish + 1 then
+			last.finish = math.max(last.finish, r)
+		else
+			blocks[#blocks + 1] = { start = r, finish = r }
+		end
+	end
+	return blocks
+end
+
+-- Returns the run of marked lines that holds a line, or nil.
+function M.block_at(buf, row)
+	for _, b in ipairs(M.blocks[buf] or {}) do
+		if b.start <= row and row <= b.finish then
+			return b
+		end
+	end
+end
+
 -- Redraws the marks of one buffer and records where its hunks sit.
 function M.refresh(buf)
 	if not vim.api.nvim_buf_is_valid(buf) or not vim.api.nvim_buf_is_loaded(buf) then
@@ -42,6 +73,7 @@ function M.refresh(buf)
 	vim.api.nvim_buf_clear_namespace(buf, ns, 0, -1)
 	vim.b[buf].ai_trail_starts = nil
 	M.placed[buf] = nil
+	M.blocks[buf] = nil
 	if not M.enabled or vim.bo[buf].buftype ~= "" then
 		return
 	end
@@ -52,7 +84,7 @@ function M.refresh(buf)
 
 	local lines = vim.api.nvim_buf_get_lines(buf, 0, -1, false)
 	local tab = string.rep(" ", vim.bo[buf].tabstop)
-	local placed = {}
+	local placed, rows = {}, {}
 	for _, h in ipairs(hunks) do
 		local place = T.place(lines, h)
 		if place then
@@ -64,6 +96,10 @@ function M.refresh(buf)
 				finish = math.max(finish, math.min(r.row, #lines))
 			end
 			placed[#placed + 1] = { start = place.start, finish = finish, hunk = h }
+			vim.list_extend(rows, place.added)
+			for _, r in ipairs(place.removed) do
+				rows[#rows + 1] = math.min(r.row, #lines)
+			end
 			for _, row in ipairs(place.added) do
 				vim.api.nvim_buf_set_extmark(buf, ns, row - 1, 0, {
 					sign_text = "▍",
@@ -89,7 +125,8 @@ function M.refresh(buf)
 	end
 	table.sort(placed, function(a, b) return a.start < b.start end)
 	M.placed[buf] = placed
-	vim.b[buf].ai_trail_starts = vim.tbl_map(function(p) return p.start end, placed)
+	M.blocks[buf] = M.group(rows)
+	vim.b[buf].ai_trail_starts = vim.tbl_map(function(b) return b.start end, M.blocks[buf])
 end
 
 -- Returns the placed hunk that covers a line of a buffer, or nil.
@@ -127,14 +164,17 @@ function M.toggle_overlay()
 	M.refresh_all()
 end
 
--- Moves the cursor to the next or previous hunk start in this buffer.
+-- Moves the cursor to the next or previous run of marked lines.
 --
--- Past the last hunk, the search wraps to the first.
-function M.jump(forward)
+-- Past the last run, the search wraps to the first one, unless wrap is
+-- false. Returns false when there was no run to move to.
+function M.jump(forward, wrap)
 	local starts = vim.b.ai_trail_starts
 	if not M.enabled or not starts or #starts == 0 then
-		Snacks.notify.info("No AI hunks marked in this buffer")
-		return
+		if wrap ~= false then
+			Snacks.notify.info("No AI hunks marked in this buffer")
+		end
+		return false
 	end
 	local row = vim.api.nvim_win_get_cursor(0)[1]
 	for _ = 1, vim.v.count1 do
@@ -146,7 +186,7 @@ function M.jump(forward)
 					break
 				end
 			end
-			target = target or starts[1]
+			target = target or (wrap ~= false and starts[1] or nil)
 		else
 			for i = #starts, 1, -1 do
 				if starts[i] < row then
@@ -154,12 +194,19 @@ function M.jump(forward)
 					break
 				end
 			end
-			target = target or starts[#starts]
+			target = target or (wrap ~= false and starts[#starts] or nil)
+		end
+		if not target then
+			break
 		end
 		row = target
 	end
+	if row == vim.api.nvim_win_get_cursor(0)[1] then
+		return false
+	end
 	vim.cmd("normal! m'")
 	vim.api.nvim_win_set_cursor(0, { row, 0 })
+	return true
 end
 
 function M.setup()
