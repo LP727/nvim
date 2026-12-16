@@ -1,4 +1,4 @@
--- Drives the review flow: selector, range, review tab, hint, question.
+-- Drives the review flow: selector, range, review tab, hint, the c key.
 local T = require("ai_trail.transcript")
 local Model = require("ai_trail.model")
 local R = require("ai_trail.review")
@@ -119,16 +119,11 @@ check("o turns the marks off", K.enabled, false)
 keys("o")
 
 vim.api.nvim_win_set_cursor(0, { K.placed[buf][1].start, 0 })
+local bring, brought = Claude.bring, nil
+Claude.bring = function(hunk, line) brought = { hunk, line } end
 keys("c")
-local float = vim.api.nvim_get_current_win()
-vim.cmd("stopinsert")
-check("c opens the question", lines_of(float)[1], "About this hunk:")
-check(
-	"the question goes to a new session",
-	vim.api.nvim_win_get_config(float).title[1][1]:find("a new session", 1, true) ~= nil,
-	true
-)
-vim.api.nvim_win_close(float, true)
+Claude.bring = bring
+check("c brings the hunk under the cursor", brought, { K.placed[buf][1].hunk, K.placed[buf][1].start })
 
 vim.api.nvim_set_current_win(R.state.editor)
 keys("q")

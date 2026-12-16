@@ -477,7 +477,7 @@ local function to_claude()
 		Snacks.notify.info("The cursor is not on an AI hunk")
 		return
 	end
-	Claude.compose(p.hunk, p.start, s and s.root)
+	Claude.bring(p.hunk, p.start, s and s.root)
 end
 
 -- Marks and removed lines go on and off together in the review.

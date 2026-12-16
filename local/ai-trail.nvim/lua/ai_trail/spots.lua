@@ -81,6 +81,7 @@ function M.open(path)
 	end
 	local root = trail.root:gsub("/$", "")
 	local session = trail.session and { session = { id = trail.session } } or nil
+	require("ai_trail.link").remember(trail.session)
 	local hunks, missing = {}, {}
 	for _, spot in ipairs(trail.spots) do
 		local file = spot.file:sub(1, 1) == "/" and spot.file or (root .. "/" .. spot.file)

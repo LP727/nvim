@@ -48,7 +48,11 @@ local trail = write("trail.json", {
 		},
 	}),
 })
+local runtime = vim.env.XDG_RUNTIME_DIR
+vim.env.XDG_RUNTIME_DIR = dir
 Spots.open(trail)
+vim.env.XDG_RUNTIME_DIR = runtime
+check("a trail links its session to this nvim", vim.fn.readfile(dir .. "/ai-trail/sessions/s-id"), { vim.v.servername })
 local s = R.state
 check("the review opens on the trail", s ~= nil, true)
 check("files follow the trail's order", s.files, { dir .. "/src/boot.c", dir .. "/src/a.c" })
@@ -79,8 +83,9 @@ check(
 out = vim.system({ script, dir .. "/empty.json" }, { text = true }):wait()
 check("the script shows the trail format", out.stderr:find('"spots": [{"file"', 1, true) ~= nil, true)
 
--- With no nvim running, the script starts one in the split next to the focused
--- one, when that split sits at a shell. Fake tmux and kitty log what they get.
+-- With no nvim running, the script starts one next to the focused pane: in
+-- the split beside it at a shell, else in a new split on its left, else in a
+-- new kitty window. Fake tmux and kitty log what they get.
 local fake = dir .. "/fake"
 vim.fn.mkdir(fake .. "/bin", "p")
 vim.fn.mkdir(fake .. "/run", "p")
@@ -89,9 +94,9 @@ vim.fn.writefile({
 	"#!/bin/sh",
 	'case "$1" in',
 	'list-clients) [ -n "$FAKE_PANES" ] && echo "1 /dev/pts/1" ;;',
-	"display-message) echo @1 ;;",
+	'display-message) case "$*" in *pane_id*) echo %1 ;; *) echo @1 ;; esac ;;',
 	'list-panes) printf "$FAKE_PANES" ;;',
-	'send-keys) echo "tmux $*" >>"$FAKE_LOG" ;;',
+	'send-keys|split-window) echo "tmux $*" >>"$FAKE_LOG" ;;',
 	"esac",
 }, fake .. "/bin/tmux")
 vim.fn.writefile({
@@ -99,55 +104,117 @@ vim.fn.writefile({
 	'case "$*" in',
 	'*" ls") cat "$FAKE_KITTY_LS" ;;',
 	'*send-text*) echo "kitty $4 $5 $6" >>"$FAKE_LOG" ;;',
+	'*" launch "*) echo "kitty $4 $6 $8" >>"$FAKE_LOG"; echo 9 ;;',
+	'*" action "*) echo "kitty $4 $6 $7 $8 $9" >>"$FAKE_LOG" ;;',
 	'--detach*) echo "kitty window" >>"$FAKE_LOG" ;;',
 	"esac",
 }, fake .. "/bin/kitty")
 vim.fn.setfperm(fake .. "/bin/tmux", "rwxr-xr-x")
 vim.fn.setfperm(fake .. "/bin/kitty", "rwxr-xr-x")
-local ls = write("kitty-ls.json", {
-	vim.json.encode({
-		{
-			is_active = true,
-			tabs = {
-				{
-					is_active = true,
-					windows = {
-						{ id = 1, is_active = true, foreground_processes = { { cmdline = { "claude" } } } },
-						{ id = 2, is_active = false, foreground_processes = { { cmdline = { "-zsh" } } } },
-					},
-				},
-			},
-		},
-	}),
-})
+local agent = { id = 1, is_active = true, foreground_processes = { { cmdline = { "claude" } } } }
+local shell = { id = 2, is_active = false, foreground_processes = { { cmdline = { "-zsh" } } } }
+local function kitty_ls(name, windows, other)
+	local tabs = { { is_active = true, windows = windows } }
+	if other then
+		table.insert(tabs, { is_active = false, windows = other })
+	end
+	return write(name, { vim.json.encode({ { is_active = true, is_focused = true, tabs = tabs } }) })
+end
+local beside, alone = kitty_ls("beside.json", { agent, shell }), kitty_ls("alone.json", { agent })
+-- The session's window runs `claude attach <start of the session ID>`, in a
+-- tab without the focus.
+local attached =
+	{ id = 3, is_active = true, foreground_processes = { { cmdline = { "claude", "attach", "abcdefgh" } } } }
+local elsewhere = kitty_ls("elsewhere.json", { agent }, { attached })
 local trail = write("trail.json", { vim.json.encode({ root = "/r", spots = { { file = "a.c", start = 1 } } }) })
+local attached_trail = write("attached.json", {
+	vim.json.encode({ root = "/r", session = "abcdefgh-1234", spots = { { file = "a.c", start = 1 } } }),
+})
 local launch = ("nvim -c 'cd /r' -c 'AiTrail spots %s'"):format(trail)
 for _, case in ipairs({
 	{
 		"a tmux split at a shell",
 		"1 %%1 claude\\n0 %%2 zsh\\n",
-		false,
+		nil,
 		{ "tmux send-keys -t %2 -l " .. launch, "tmux send-keys -t %2 Enter" },
 	},
-	{ "a tmux split running a program", "1 %%1 claude\\n0 %%2 vim\\n", false, { "kitty window" } },
-	{ "a kitty split at a shell", "", true, { "kitty send-text --match id:2" } },
+	{
+		"a tmux split running a program",
+		"1 %%1 claude\\n0 %%2 vim\\n",
+		nil,
+		{ "tmux split-window -h -b -t %1 -c /r " .. launch },
+	},
+	{ "a kitty split at a shell", "", beside, { "kitty send-text --match id:2" } },
+	{
+		"kitty with the agent alone",
+		"",
+		alone,
+		{ "kitty launch --location=vsplit id:1", "kitty action id:9 layout_action move_to_screen_edge left" },
+	},
+	{ "neither tmux nor kitty to reach", "", nil, { "kitty window" } },
+	{
+		"kitty, the window that runs the session",
+		"",
+		elsewhere,
+		{ "kitty launch --location=vsplit id:3", "kitty action id:9 layout_action move_to_screen_edge left" },
+		attached_trail,
+	},
 }) do
-	local name, panes, kitty, want = case[1], case[2], case[3], case[4]
+	local name, panes, ls, want = case[1], case[2], case[3], case[4]
 	vim.fn.delete(log)
 	vim.fn.delete(fake .. "/run/kitty-1")
-	if kitty then
+	if ls then
 		vim.fn.writefile({}, fake .. "/run/kitty-1")
 	end
-	vim.system({ script, trail }, {
+	vim.system({ script, case[5] or trail }, {
 		text = true,
 		env = {
 			PATH = fake .. "/bin:" .. vim.env.PATH,
 			XDG_RUNTIME_DIR = fake .. "/run",
 			FAKE_LOG = log,
 			FAKE_PANES = panes,
-			FAKE_KITTY_LS = ls,
+			FAKE_KITTY_LS = ls or "",
 		},
 	}):wait()
 	check(name, vim.fn.filereadable(log) == 1 and vim.fn.readfile(log) or {}, want)
 end
+
+-- A running nvim linked to the trail's session takes the trail, before one
+-- whose cwd is in the root. A fake nvim answers for two live processes.
+vim.fn.writefile({
+	"#!/bin/sh",
+	'case "$4" in',
+	"*nvim_list_uis*) echo 1 ;;",
+	'getcwd*) case "$2" in *"$FAKE_HERE"*) echo /r ;; *) echo /elsewhere ;; esac ;;',
+	'*) echo "nvim $2" >>"$FAKE_LOG" ;;',
+	"esac",
+}, fake .. "/bin/nvim")
+vim.fn.setfperm(fake .. "/bin/nvim", "rwxr-xr-x")
+local sleeper = vim.system({ "sleep", "30" })
+local here = ("%s/run/nvim.%d.0"):format(fake, vim.fn.getpid())
+local linked = ("%s/run/nvim.%d.0"):format(fake, sleeper.pid)
+vim.fn.writefile({}, here)
+vim.fn.writefile({}, linked)
+vim.fn.mkdir(fake .. "/run/ai-trail/sessions", "p")
+local session_trail = write("session.json", {
+	vim.json.encode({ root = "/r", session = "s-id", spots = { { file = "a.c", start = 1 } } }),
+})
+for _, case in ipairs({
+	{ "the linked nvim takes the trail", linked, { "nvim " .. linked } },
+	{ "a dead link falls back to the nvim in the root", fake .. "/run/nvim.999999999.0", { "nvim " .. here } },
+}) do
+	vim.fn.delete(log)
+	vim.fn.writefile({ case[2] }, fake .. "/run/ai-trail/sessions/s-id")
+	vim.system({ script, session_trail }, {
+		text = true,
+		env = {
+			PATH = fake .. "/bin:" .. vim.env.PATH,
+			XDG_RUNTIME_DIR = fake .. "/run",
+			FAKE_LOG = log,
+			FAKE_HERE = here,
+		},
+	}):wait()
+	check(case[1], vim.fn.filereadable(log) == 1 and vim.fn.readfile(log) or {}, case[3])
+end
+sleeper:kill(15)
 vim.fn.delete(dir, "rf")
