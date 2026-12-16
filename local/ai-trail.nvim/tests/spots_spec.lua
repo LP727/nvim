@@ -78,4 +78,76 @@ check(
 )
 out = vim.system({ script, dir .. "/empty.json" }, { text = true }):wait()
 check("the script shows the trail format", out.stderr:find('"spots": [{"file"', 1, true) ~= nil, true)
+
+-- With no nvim running, the script starts one in the split next to the focused
+-- one, when that split sits at a shell. Fake tmux and kitty log what they get.
+local fake = dir .. "/fake"
+vim.fn.mkdir(fake .. "/bin", "p")
+vim.fn.mkdir(fake .. "/run", "p")
+local log = fake .. "/log"
+vim.fn.writefile({
+	"#!/bin/sh",
+	'case "$1" in',
+	'list-clients) [ -n "$FAKE_PANES" ] && echo "1 /dev/pts/1" ;;',
+	"display-message) echo @1 ;;",
+	'list-panes) printf "$FAKE_PANES" ;;',
+	'send-keys) echo "tmux $*" >>"$FAKE_LOG" ;;',
+	"esac",
+}, fake .. "/bin/tmux")
+vim.fn.writefile({
+	"#!/bin/sh",
+	'case "$*" in',
+	'*" ls") cat "$FAKE_KITTY_LS" ;;',
+	'*send-text*) echo "kitty $4 $5 $6" >>"$FAKE_LOG" ;;',
+	'--detach*) echo "kitty window" >>"$FAKE_LOG" ;;',
+	"esac",
+}, fake .. "/bin/kitty")
+vim.fn.setfperm(fake .. "/bin/tmux", "rwxr-xr-x")
+vim.fn.setfperm(fake .. "/bin/kitty", "rwxr-xr-x")
+local ls = write("kitty-ls.json", {
+	vim.json.encode({
+		{
+			is_active = true,
+			tabs = {
+				{
+					is_active = true,
+					windows = {
+						{ id = 1, is_active = true, foreground_processes = { { cmdline = { "claude" } } } },
+						{ id = 2, is_active = false, foreground_processes = { { cmdline = { "-zsh" } } } },
+					},
+				},
+			},
+		},
+	}),
+})
+local trail = write("trail.json", { vim.json.encode({ root = "/r", spots = { { file = "a.c", start = 1 } } }) })
+local launch = ("nvim -c 'cd /r' -c 'AiTrail spots %s'"):format(trail)
+for _, case in ipairs({
+	{
+		"a tmux split at a shell",
+		"1 %%1 claude\\n0 %%2 zsh\\n",
+		false,
+		{ "tmux send-keys -t %2 -l " .. launch, "tmux send-keys -t %2 Enter" },
+	},
+	{ "a tmux split running a program", "1 %%1 claude\\n0 %%2 vim\\n", false, { "kitty window" } },
+	{ "a kitty split at a shell", "", true, { "kitty send-text --match id:2" } },
+}) do
+	local name, panes, kitty, want = case[1], case[2], case[3], case[4]
+	vim.fn.delete(log)
+	vim.fn.delete(fake .. "/run/kitty-1")
+	if kitty then
+		vim.fn.writefile({}, fake .. "/run/kitty-1")
+	end
+	vim.system({ script, trail }, {
+		text = true,
+		env = {
+			PATH = fake .. "/bin:" .. vim.env.PATH,
+			XDG_RUNTIME_DIR = fake .. "/run",
+			FAKE_LOG = log,
+			FAKE_PANES = panes,
+			FAKE_KITTY_LS = ls,
+		},
+	}):wait()
+	check(name, vim.fn.filereadable(log) == 1 and vim.fn.readfile(log) or {}, want)
+end
 vim.fn.delete(dir, "rf")

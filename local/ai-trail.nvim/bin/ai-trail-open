@@ -1,9 +1,13 @@
 #!/usr/bin/env bash
-# Opens a trail of code spots in the running nvim, or in a new kitty window.
+# Opens a trail of code spots in the running nvim, or starts one.
 #
 # The nvim picked has a screen attached. One whose cwd is in the trail's
-# root comes first, then the one started last. Without any, kitty starts
-# a new nvim in the root.
+# root comes first, then the one started last.
+#
+# Without one, a new nvim starts in a split next to the focused one, when
+# that split sits at an idle shell: tmux first, then kitty. Otherwise a new
+# kitty window opens. kitty is reached through the socket that `listen_on
+# unix:${XDG_RUNTIME_DIR}/kitty-{kitty_pid}` in kitty.conf creates.
 set -euo pipefail
 
 example() {
@@ -40,7 +44,47 @@ case "$trail" in *"'"*)
 	;;
 esac
 root=${root%/}
+case "$root" in *"'"*)
+	echo "error: root: got \`$root\`, takes a path without single quotes" >&2
+	example
+	exit 2
+	;;
+esac
 cmd="AiTrail spots $trail"
+launch="nvim -c 'cd $root' -c '$cmd'"
+shells='bash|zsh|fish|sh|dash'
+
+# Types the launch into the tmux split next to the focused pane.
+in_tmux_split() {
+	command -v tmux >/dev/null || return 1
+	local client window pane
+	client=$(tmux list-clients -F '#{client_activity} #{client_name}' 2>/dev/null |
+		sort -rn | head -1 | cut -d' ' -f2)
+	[ -n "$client" ] || return 1
+	window=$(tmux display-message -p -c "$client" '#{window_id}') || return 1
+	pane=$(tmux list-panes -t "$window" -F '#{pane_active} #{pane_id} #{pane_current_command}' |
+		awk -v re="^($shells)\$" '$1 == 0 && $3 ~ re { print $2; exit }')
+	[ -n "$pane" ] || return 1
+	tmux send-keys -t "$pane" -l "$launch" && tmux send-keys -t "$pane" Enter
+}
+
+# Types the launch into the kitty split next to the focused window.
+in_kitty_split() {
+	command -v kitty >/dev/null || return 1
+	local sock win
+	for sock in "${XDG_RUNTIME_DIR:-/tmp}"/kitty-*; do
+		[ -e "$sock" ] || continue
+		win=$(timeout 2 kitty @ --to "unix:$sock" ls 2>/dev/null | jq -r --arg re "^($shells)\$" '
+			.[] | select(.is_active) | .tabs[] | select(.is_active) | .windows
+			| map(select(.is_active | not)
+				| select((.foreground_processes[0].cmdline[0] // "")
+					| split("/") | last | ltrimstr("-") | test($re)))
+			| .[0].id // empty') || continue
+		[ -n "$win" ] || continue
+		timeout 2 kitty @ --to "unix:$sock" send-text --match "id:$win" "$launch"$'\r' && return 0
+	done
+	return 1
+}
 
 best=""
 fallback=""
@@ -61,6 +105,10 @@ if [ -n "$target" ]; then
 	timeout 5 nvim --server "$target" \
 		--remote-expr "luaeval('vim.schedule(function() vim.cmd(_A) end)', '$cmd')" >/dev/null
 	echo "opened in the running nvim ($target)"
+elif in_tmux_split; then
+	echo "opened in a new nvim, in the tmux split next to the focused pane"
+elif in_kitty_split; then
+	echo "opened in a new nvim, in the kitty split next to the focused window"
 elif command -v kitty >/dev/null; then
 	kitty --detach --directory "$root" nvim -c "$cmd"
 	echo "opened in a new kitty window"

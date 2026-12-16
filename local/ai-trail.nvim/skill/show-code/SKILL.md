@@ -7,7 +7,9 @@ allowed-tools: Bash, Read, Grep, Write
 # show-code
 
 Writes a trail of code spots and opens it with ai-trail in the operator's
-running nvim. Without a running nvim, a new kitty window opens one.
+running nvim. Without a running nvim, one starts in the tmux or kitty split
+next to the focused one, when that split sits at a shell. Otherwise a new
+kitty window opens one.
 
 ## Steps
 
