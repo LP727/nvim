@@ -1,4 +1,5 @@
 {
+  "ai-link.nvim": { "branch": "main", "commit": "ffb5578354dcda0c059e9ef403a2c117068bfb6f" },
   "blink.cmp": { "branch": "main", "commit": "78336bc89ee5365633bcf754d93df01678b5c08f" },
   "conform.nvim": { "branch": "master", "commit": "3b3a6a296e1bb25ae31d7f41db53be7913a3ed82" },
   "crates.nvim": { "branch": "main", "commit": "afcd1cc3eeceb5783676fc8464389b9216a29d05" },
